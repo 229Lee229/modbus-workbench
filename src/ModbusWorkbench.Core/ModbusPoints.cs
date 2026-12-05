@@ -67,8 +67,8 @@ public static class ModbusPoints
         };
         return type switch
         {
-            PointDataType.UInt32 => bits,
-            PointDataType.Int32 => unchecked((int)bits),
+            PointDataType.UInt32 => (object)bits,
+            PointDataType.Int32 => (object)unchecked((int)bits),
             PointDataType.Float32 => BitConverter.Int32BitsToSingle(unchecked((int)bits)),
             _ => throw new ArgumentOutOfRangeException(nameof(type))
         };
