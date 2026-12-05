@@ -2,23 +2,16 @@
 
 Windows x64 上的 Modbus TCP 和 RTU 调试工具。当前分支包含开发计划 M0–M3 的软件实现。
 
-## 开发与验证
+## 构建与启动
 
 在 Windows 上准备 .NET 10 SDK。仓库根目录的 `global.json` 指定 SDK 版本。
 
 ```powershell
 dotnet build ModbusWorkbench.slnx -c Release
-dotnet run --project tests/ModbusWorkbench.Tests -c Release
 dotnet run --project src/ModbusWorkbench.Desktop -c Release
 ```
 
-在独立终端运行仅监听本机的 TCP 模拟设备。
-
-```powershell
-dotnet run --project tests/ModbusWorkbench.Tests -c Release -- --simulator
-```
-
-在主窗口设主机为 `127.0.0.1`、端口为 `1502`，再连接模拟器。设 Unit ID 为 `1`，用 `0x03` 读取地址 `144` 起的 9 个保持寄存器。预置值依次为 `0, 1, 1, 0, 0, 1, 1, 1, 0`。选中事务可查看逐寄存器解析和原始收发。可用 `0x06` 写入其中一个地址，再用独立请求读回。模拟设备重启后会恢复预置值。
+在主窗口填写 TCP 主机和端口，或选择 RTU 串口与通信参数。连接后先用 `0x03` 读取保持寄存器。选中事务可查看逐项解析和原始收发。需要验证写入时，可用 `0x06` 修改设备的测试寄存器，再发送独立读请求核对实际值。
 
 ## 数据和统计
 
