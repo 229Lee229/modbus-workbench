@@ -7,6 +7,9 @@ public sealed class TransactionDetail(string label, params TransactionDetail[] c
 {
     public string Label { get; } = label;
     public IReadOnlyList<TransactionDetail> Children { get; } = children;
+    public string? DecodedValue { get; init; }
+    public string? DecodedFormat { get; init; }
+    public bool HasDecodedValue => DecodedValue is not null;
 }
 
 internal static class TransactionDetails
@@ -41,15 +44,34 @@ internal static class TransactionDetails
         }
         if (item.ParsedValues is { Length: > 0 } valuesRead)
         {
-            var rows = valuesRead.Select(value => new TransactionDetail(
-                $"{value.Address} · {value.Name} · {value.DataType} · {value.Value}", Address(value.Address),
-                new($"原始字 · {string.Join(" ", value.RawWords.Select(word => $"0x{word:X4}"))}"))).ToArray();
+            var rows = Array.ConvertAll(valuesRead, DecodedRow);
             rx.Add(new($"解析值 · {rows.Length} 项", rows));
         }
         if (rx.Count == 0)
             rx.Add(new("无响应报文"));
         nodes.Add(new("RX 响应", rx.ToArray()));
         return nodes.ToArray();
+    }
+
+    private static TransactionDetail DecodedRow(PointValueSnapshot point)
+    {
+        string address = $"地址 {point.Address}";
+        string label = string.IsNullOrWhiteSpace(point.Name) || point.Name == address
+            ? $"{address} · {point.DataType}"
+            : $"{address} · {point.Name} · {point.DataType}";
+        return new TransactionDetail(label, Address(point.Address),
+            new($"原始字 · {string.Join(" ", point.RawWords.Select(word => $"0x{word:X4}"))}"))
+        {
+            DecodedValue = point.Value,
+            DecodedFormat = point.DataType switch
+            {
+                nameof(PointDataType.UInt16) or nameof(PointDataType.Int16)
+                    or nameof(PointDataType.UInt32) or nameof(PointDataType.Int32) => "十进制",
+                nameof(PointDataType.Bit) => "位值",
+                nameof(PointDataType.Float32) => "浮点",
+                _ => "解码值"
+            }
+        };
     }
 
     private static TransactionDetail Address(ushort address) => new($"线上地址 · {address} (0x{address:X4})");

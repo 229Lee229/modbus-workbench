@@ -232,10 +232,35 @@
                 <TabControl Grid.Row="4" BorderBrush="#D4DEEA" Background="White">
                     <TabItem Header="报文解析">
                         <TreeView x:Name="PacketTree" BorderThickness="0" Padding="6">
-                            <TreeView.ItemContainerStyle><Style TargetType="TreeViewItem"><Setter Property="IsExpanded" Value="True"/></Style></TreeView.ItemContainerStyle>
+                            <TreeView.Resources>
+                                <Style TargetType="TreeViewItem">
+                                    <Setter Property="IsExpanded" Value="True" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding HasDecodedValue}" Value="True">
+                                            <Setter Property="IsExpanded" Value="False" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TreeView.Resources>
                             <TreeView.ItemTemplate>
                                 <HierarchicalDataTemplate ItemsSource="{Binding Children}">
-                                    <TextBlock Text="{Binding Label}"/>
+                                    <StackPanel Orientation="Horizontal">
+                                        <Border x:Name="DecodedBadge" Visibility="Collapsed" Background="#E6F1FD"
+                                                CornerRadius="3" Padding="6,0" Margin="0,1,10,1">
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Text="{Binding DecodedValue}" FontSize="17" FontWeight="Bold"
+                                                           Foreground="#113D6C" VerticalAlignment="Center" MinWidth="54" />
+                                                <TextBlock Text="{Binding DecodedFormat}" FontSize="11" Foreground="#395675"
+                                                           VerticalAlignment="Center" Margin="4,0,0,0" />
+                                            </StackPanel>
+                                        </Border>
+                                        <TextBlock Text="{Binding Label}" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                    <HierarchicalDataTemplate.Triggers>
+                                        <DataTrigger Binding="{Binding HasDecodedValue}" Value="True">
+                                            <Setter TargetName="DecodedBadge" Property="Visibility" Value="Visible" />
+                                        </DataTrigger>
+                                    </HierarchicalDataTemplate.Triggers>
                                 </HierarchicalDataTemplate>
                             </TreeView.ItemTemplate>
                         </TreeView>
