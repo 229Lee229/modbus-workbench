@@ -1,12 +1,130 @@
 <Window x:Class="ModbusWorkbench.Desktop.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Modbus Workbench" Width="1100" Height="740"
-        WindowStartupLocation="CenterScreen">
-    <Grid Margin="32">
-        <StackPanel>
-            <TextBlock Text="Modbus Workbench" FontSize="28" FontWeight="SemiBold" />
-            <TextBlock Margin="0,12,0,0" Text="Modbus TCP / RTU" />
-        </StackPanel>
+        Title="Modbus Workbench" Width="1260" Height="820" MinWidth="1040" MinHeight="680"
+        WindowStartupLocation="CenterScreen" FontFamily="Microsoft YaHei UI" FontSize="13"
+        Background="#F0F3F7" Foreground="#16253A">
+    <Window.Resources>
+        <Style TargetType="Button">
+            <Setter Property="Padding" Value="12,6" />
+            <Setter Property="Margin" Value="0,0,8,0" />
+        </Style>
+        <Style TargetType="TextBox">
+            <Setter Property="Padding" Value="6,4" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+        </Style>
+        <Style TargetType="Label">
+            <Setter Property="Padding" Value="0,0,0,4" />
+        </Style>
+    </Window.Resources>
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="56" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="38" />
+        </Grid.RowDefinitions>
+        <Border Background="#10263F" Padding="20,0">
+            <DockPanel LastChildFill="False">
+                <TextBlock Text="Modbus Workbench" VerticalAlignment="Center" Foreground="#FFFFFF"
+                           FontSize="22" FontWeight="SemiBold" />
+                <TextBlock Text="Modbus TCP" DockPanel.Dock="Right" VerticalAlignment="Center" Foreground="#C4D7EC"/>
+            </DockPanel>
+        </Border>
+
+        <Grid Grid.Row="1" Margin="16">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="250" />
+                <ColumnDefinition Width="14" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Border Background="White" BorderBrush="#D4DEEA" BorderThickness="1" CornerRadius="6" Padding="14">
+                <StackPanel>
+                    <TextBlock Text="TCP 连接" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,14" />
+                    <Label Content="主机名或 IP" Target="{Binding ElementName=HostInput}" />
+                    <TextBox x:Name="HostInput" Text="127.0.0.1" Margin="0,0,0,12"/>
+                    <Label Content="端口" Target="{Binding ElementName=PortInput}" />
+                    <TextBox x:Name="PortInput" Text="1502" Margin="0,0,0,12"/>
+                    <Label Content="响应超时（毫秒）" Target="{Binding ElementName=TimeoutInput}" />
+                    <TextBox x:Name="TimeoutInput" Text="1000" Margin="0,0,0,12"/>
+                    <WrapPanel>
+                        <Button x:Name="ConnectButton" Content="连接" Click="ConnectClick" />
+                        <Button x:Name="DisconnectButton" Content="断开" Click="DisconnectClick" IsEnabled="False" />
+                    </WrapPanel>
+                </StackPanel>
+            </Border>
+
+            <Grid Grid.Column="2">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="12" />
+                    <RowDefinition Height="3*" />
+                    <RowDefinition Height="12" />
+                    <RowDefinition Height="4*" />
+                </Grid.RowDefinitions>
+                <Border Background="White" BorderBrush="#D4DEEA" BorderThickness="1" CornerRadius="6" Padding="14">
+                    <StackPanel>
+                        <TextBlock Text="请求" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,10" />
+                        <WrapPanel>
+                            <StackPanel Width="184" Margin="0,0,12,0">
+                                <Label Content="功能码" Target="{Binding ElementName=FunctionInput}"/>
+                                <ComboBox x:Name="FunctionInput" SelectedIndex="0" MinHeight="28" SelectionChanged="FunctionChanged">
+                                    <ComboBoxItem Content="0x03 读保持寄存器" />
+                                    <ComboBoxItem Content="0x06 写单寄存器" />
+                                </ComboBox>
+                            </StackPanel>
+                            <StackPanel Width="75" Margin="0,0,12,0">
+                                <Label Content="Unit ID" Target="{Binding ElementName=UnitInput}" />
+                                <TextBox x:Name="UnitInput" Text="1"/>
+                            </StackPanel>
+                            <StackPanel Width="120" Margin="0,0,12,0">
+                                <Label Content="零基地址" Target="{Binding ElementName=AddressInput}" />
+                                <TextBox x:Name="AddressInput" Text="144"/>
+                            </StackPanel>
+                            <StackPanel x:Name="QuantityEditor" Width="110" Margin="0,0,12,0">
+                                <Label Content="读取数量" Target="{Binding ElementName=QuantityInput}" />
+                                <TextBox x:Name="QuantityInput" Text="9"/>
+                            </StackPanel>
+                            <StackPanel x:Name="ValueEditor" Width="110" Margin="0,0,12,0" Visibility="Collapsed">
+                                <Label Content="写入值" Target="{Binding ElementName=ValueInput}" />
+                                <TextBox x:Name="ValueInput" Text="0" />
+                            </StackPanel>
+                            <Button x:Name="SendButton" Content="发送" Click="SendClick" VerticalAlignment="Bottom" IsEnabled="False" />
+                        </WrapPanel>
+                    </StackPanel>
+                </Border>
+
+                <DataGrid x:Name="Transactions" Grid.Row="2" AutoGenerateColumns="False" IsReadOnly="True"
+                          CanUserAddRows="False" SelectionMode="Single" SelectionChanged="TransactionChanged"
+                          Background="White" BorderBrush="#D4DEEA" AlternatingRowBackground="#F7F9FC" >
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="发送时间" Binding="{Binding Time}" Width="105"/>
+                        <DataGridTextColumn Header="Unit ID" Binding="{Binding Unit}" Width="66"/>
+                        <DataGridTextColumn Header="功能码" Binding="{Binding Function}" Width="72"/>
+                        <DataGridTextColumn Header="起始地址" Binding="{Binding Address}" Width="87"/>
+                        <DataGridTextColumn Header="数量" Binding="{Binding Quantity}" Width="60"/>
+                        <DataGridTextColumn Header="耗时 ms" Binding="{Binding Elapsed}" Width="88"/>
+                        <DataGridTextColumn Header="结果" Binding="{Binding Status}" Width="*"/>
+                    </DataGrid.Columns>
+                </DataGrid>
+                <TabControl Grid.Row="4" BorderBrush="#D4DEEA" Background="White">
+                    <TabItem Header="报文解析">
+                        <TreeView x:Name="PacketTree" BorderThickness="0" Padding="6">
+                            <TreeView.ItemTemplate>
+                                <HierarchicalDataTemplate ItemsSource="{Binding Children}">
+                                    <TextBlock Text="{Binding Label}"/>
+                                </HierarchicalDataTemplate>
+                            </TreeView.ItemTemplate>
+                        </TreeView>
+                    </TabItem>
+                    <TabItem Header="原始 TX / RX">
+                        <TextBox x:Name="RawFrames" FontFamily="Consolas" IsReadOnly="True" TextWrapping="Wrap"
+                                 VerticalScrollBarVisibility="Auto" AcceptsReturn="True" BorderThickness="0" />
+                    </TabItem>
+                </TabControl>
+            </Grid>
+        </Grid>
+        <Border Grid.Row="2" BorderBrush="#D4DEEA" BorderThickness="0,1,0,0" Background="White" Padding="16,0">
+            <TextBlock x:Name="StatusText" Text="未连接" VerticalAlignment="Center"/>
+        </Border>
     </Grid>
 </Window>
