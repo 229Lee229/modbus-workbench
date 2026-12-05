@@ -13,6 +13,7 @@ if (ModbusCodec.DecodeResponse(read, [0x83, 0x02]).ExceptionCode != 2)
     throw new InvalidOperationException("FC03 exception response mismatch.");
 }
 Console.WriteLine("Four fixed Modbus frame checks passed.");
+await TcpSmokeTests.RunAsync();
 
 static void Check(string name, string expected, byte[] frame)
 {
