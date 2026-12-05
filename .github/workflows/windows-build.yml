@@ -26,11 +26,13 @@ jobs:
       - name: Launch and close the desktop window
         shell: pwsh
         run: |
-          $appProcess = Start-Process -FilePath dotnet -ArgumentList 'src/ModbusWorkbench.Desktop/bin/Release/net10.0-windows/ModbusWorkbench.Desktop.dll', '--verify-startup' -WindowStyle Hidden -PassThru
+          $startupErrors = Join-Path $env:RUNNER_TEMP 'modbus-startup-errors.txt'
+          $appProcess = Start-Process -FilePath dotnet -ArgumentList 'src/ModbusWorkbench.Desktop/bin/Release/net10.0-windows/ModbusWorkbench.Desktop.dll', '--verify-startup' -WindowStyle Hidden -RedirectStandardError $startupErrors -PassThru
           if (-not $appProcess.WaitForExit(20000)) {
             $appProcess.Kill()
             throw 'The WPF window did not complete startup in 20 seconds.'
           }
           if ($appProcess.ExitCode -ne 0) {
+            Get-Content -LiteralPath $startupErrors
             throw "Desktop startup failed with exit code $($appProcess.ExitCode)."
           }
