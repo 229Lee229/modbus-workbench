@@ -1,7 +1,7 @@
 <Window x:Class="ModbusWorkbench.Desktop.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Modbus Workbench" Width="1260" Height="820" MinWidth="1040" MinHeight="680"
+        Title="Modbus Workbench" Width="1370" Height="900" MinWidth="1130" MinHeight="710"
         WindowStartupLocation="CenterScreen" FontFamily="Microsoft YaHei UI" FontSize="13"
         Background="#F0F3F7" Foreground="#16253A">
     <Window.Resources>
@@ -27,7 +27,7 @@
             <DockPanel LastChildFill="False">
                 <TextBlock Text="Modbus Workbench" VerticalAlignment="Center" Foreground="#FFFFFF"
                            FontSize="22" FontWeight="SemiBold" />
-                <TextBlock Text="Modbus TCP" DockPanel.Dock="Right" VerticalAlignment="Center" Foreground="#C4D7EC"/>
+                <TextBlock Text="Modbus TCP / RTU" DockPanel.Dock="Right" VerticalAlignment="Center" Foreground="#C4D7EC"/>
             </DockPanel>
         </Border>
 
@@ -38,12 +38,38 @@
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
             <Border Background="White" BorderBrush="#D4DEEA" BorderThickness="1" CornerRadius="6" Padding="14">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
                 <StackPanel>
-                    <TextBlock Text="TCP 连接" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,14" />
-                    <Label Content="主机名或 IP" Target="{Binding ElementName=HostInput}" />
-                    <TextBox x:Name="HostInput" Text="127.0.0.1" Margin="0,0,0,12"/>
-                    <Label Content="端口" Target="{Binding ElementName=PortInput}" />
-                    <TextBox x:Name="PortInput" Text="1502" Margin="0,0,0,12"/>
+                    <TextBlock Text="连接配置" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,12" />
+                    <Label Content="连接名称" Target="{Binding ElementName=ConnectionNameInput}" />
+                    <ComboBox x:Name="ConnectionNameInput" IsEditable="True" Text="本机 TCP"
+                              SelectionChanged="ConnectionChoiceChanged" Margin="0,0,0,10"/>
+                    <Label Content="协议" Target="{Binding ElementName=ProtocolInput}" />
+                    <ComboBox x:Name="ProtocolInput" SelectionChanged="ProtocolChanged" Margin="0,0,0,10">
+                        <ComboBoxItem Content="Modbus TCP" />
+                        <ComboBoxItem Content="Modbus RTU" />
+                    </ComboBox>
+                    <StackPanel x:Name="TcpEditor">
+                        <Label Content="主机名或 IP" Target="{Binding ElementName=HostInput}" />
+                        <TextBox x:Name="HostInput" Text="127.0.0.1" Margin="0,0,0,10"/>
+                        <Label Content="端口" Target="{Binding ElementName=PortInput}" />
+                        <TextBox x:Name="PortInput" Text="1502" Margin="0,0,0,10"/>
+                    </StackPanel>
+                    <StackPanel x:Name="RtuEditor" Visibility="Collapsed">
+                        <Label Content="串口" Target="{Binding ElementName=SerialInput}" />
+                        <DockPanel Margin="0,0,0,10">
+                            <Button DockPanel.Dock="Right" Content="刷新" Click="RefreshPortsClick" Margin="6,0,0,0"/>
+                            <ComboBox x:Name="SerialInput" IsEditable="True" />
+                        </DockPanel>
+                        <Label Content="波特率" Target="{Binding ElementName=BaudInput}" />
+                        <TextBox x:Name="BaudInput" Text="9600" Margin="0,0,0,10"/>
+                        <Label Content="数据位" Target="{Binding ElementName=DataBitsInput}" />
+                        <TextBox x:Name="DataBitsInput" Text="8" IsReadOnly="True" Margin="0,0,0,10"/>
+                        <Label Content="校验" Target="{Binding ElementName=ParityInput}" />
+                        <ComboBox x:Name="ParityInput" Margin="0,0,0,10"/>
+                        <Label Content="停止位" Target="{Binding ElementName=StopInput}" />
+                        <ComboBox x:Name="StopInput" Margin="0,0,0,10"/>
+                    </StackPanel>
                     <Label Content="响应超时（毫秒）" Target="{Binding ElementName=TimeoutInput}" />
                     <TextBox x:Name="TimeoutInput" Text="1000" Margin="0,0,0,12"/>
                     <WrapPanel>
@@ -51,6 +77,7 @@
                         <Button x:Name="DisconnectButton" Content="断开" Click="DisconnectClick" IsEnabled="False" />
                     </WrapPanel>
                 </StackPanel>
+                </ScrollViewer>
             </Border>
 
             <Grid Grid.Column="2">
@@ -61,54 +88,151 @@
                     <RowDefinition Height="12" />
                     <RowDefinition Height="4*" />
                 </Grid.RowDefinitions>
-                <Border Background="White" BorderBrush="#D4DEEA" BorderThickness="1" CornerRadius="6" Padding="14">
-                    <StackPanel>
-                        <TextBlock Text="请求" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,10" />
-                        <WrapPanel>
-                            <StackPanel Width="184" Margin="0,0,12,0">
-                                <Label Content="功能码" Target="{Binding ElementName=FunctionInput}"/>
-                                <ComboBox x:Name="FunctionInput" SelectedIndex="0" MinHeight="28" SelectionChanged="FunctionChanged">
-                                    <ComboBoxItem Content="0x03 读保持寄存器" />
-                                    <ComboBoxItem Content="0x06 写单寄存器" />
+                <TabControl Grid.Row="0" BorderBrush="#D4DEEA" Background="White" Padding="0">
+                    <TabItem Header="读写请求">
+                        <StackPanel Margin="10">
+                            <WrapPanel>
+                                <StackPanel Width="174" Margin="0,0,10,0">
+                                    <Label Content="功能码" Target="{Binding ElementName=FunctionInput}"/>
+                                    <ComboBox x:Name="FunctionInput" DisplayMemberPath="Title" MinHeight="28" SelectionChanged="FunctionChanged"/>
+                                </StackPanel>
+                                <StackPanel Width="75" Margin="0,0,10,0">
+                                    <Label Content="Unit ID / 站号" Target="{Binding ElementName=UnitInput}" />
+                                    <TextBox x:Name="UnitInput" Text="1"/>
+                                </StackPanel>
+                                <StackPanel Width="100" Margin="0,0,10,0">
+                                    <Label Content="零基地址" Target="{Binding ElementName=AddressInput}" />
+                                    <TextBox x:Name="AddressInput" Text="144"/>
+                                </StackPanel>
+                                <StackPanel x:Name="QuantityEditor" Width="95" Margin="0,0,10,0">
+                                    <Label Content="读取数量" Target="{Binding ElementName=QuantityInput}" />
+                                    <TextBox x:Name="QuantityInput" Text="9"/>
+                                </StackPanel>
+                                <StackPanel x:Name="ValueEditor" Width="178" Margin="0,0,10,0" Visibility="Collapsed">
+                                    <Label Content="写入值（逗号或空格分隔）" Target="{Binding ElementName=ValueInput}" />
+                                    <TextBox x:Name="ValueInput" Text="0" />
+                                </StackPanel>
+                                <Button x:Name="SendButton" Content="发送一次" Click="SendClick" VerticalAlignment="Bottom" IsEnabled="False" />
+                                <Button Content="加入任务" Click="QueueClick" VerticalAlignment="Bottom" />
+                            </WrapPanel>
+                        </StackPanel>
+                    </TabItem>
+                    <TabItem Header="多段读取 / 连写">
+                        <StackPanel Margin="10">
+                            <DataGrid x:Name="QueuedTasks" Height="104" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="连接" Binding="{Binding Connection}" Width="*"/>
+                                    <DataGridTextColumn Header="站号" Binding="{Binding Request.UnitId}" Width="60"/>
+                                    <DataGridTextColumn Header="功能码" Binding="{Binding Function}" Width="72"/>
+                                    <DataGridTextColumn Header="地址" Binding="{Binding Request.Address}" Width="72"/>
+                                    <DataGridTextColumn Header="数量" Binding="{Binding Request.Quantity}" Width="62"/>
+                                    <DataGridTextColumn Header="写入值" Binding="{Binding Values}" Width="*"/>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                            <WrapPanel Margin="0,8,0,0">
+                                <Label Content="轮数（0 为持续读取）" VerticalContentAlignment="Center" Target="{Binding ElementName=RoundsInput}"/>
+                                <TextBox x:Name="RoundsInput" Text="1" Width="54" Margin="5,0,12,0"/>
+                                <Label Content="间隔（毫秒）" VerticalContentAlignment="Center" Target="{Binding ElementName=IntervalInput}"/>
+                                <TextBox x:Name="IntervalInput" Text="1000" Width="64" Margin="5,0,12,0"/>
+                                <Button Content="执行读任务" Click="RunReadsClick"/>
+                                <Button Content="执行连写" Click="RunWritesClick"/>
+                                <Button Content="停止" Click="StopTasksClick"/>
+                                <Button Content="移除选中" Click="RemoveTaskClick"/>
+                            </WrapPanel>
+                        </StackPanel>
+                    </TabItem>
+                    <TabItem Header="点位监视">
+                        <StackPanel Margin="10">
+                            <WrapPanel Margin="0,0,0,8">
+                                <ComboBox x:Name="PointAreaInput" Width="125" Margin="0,0,8,0" AutomationProperties.Name="数据区"/>
+                                <TextBox x:Name="PointAddressInput" Width="70" Text="144" Margin="0,0,8,0" AutomationProperties.Name="零基地址"/>
+                                <TextBox x:Name="PointNameInput" Width="115" Margin="0,0,8,0" AutomationProperties.Name="点位名称"/>
+                                <ComboBox x:Name="PointTypeInput" Width="85" Margin="0,0,8,0" AutomationProperties.Name="数据类型"/>
+                                <ComboBox x:Name="WordOrderInput" Width="117" Margin="0,0,8,0" AutomationProperties.Name="字序"/>
+                                <Button Content="添加点位" Click="AddPointClick"/>
+                                <Button Content="移除" Click="RemovePointClick"/>
+                            </WrapPanel>
+                            <DataGrid x:Name="PointGrid" Height="126" AutoGenerateColumns="False" CanUserAddRows="False" IsReadOnly="True">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="连接" Binding="{Binding Connection}" Width="90"/>
+                                    <DataGridTextColumn Header="站号" Binding="{Binding UnitId}" Width="53"/>
+                                    <DataGridTextColumn Header="地址" Binding="{Binding Address}" Width="72"/>
+                                    <DataGridTextColumn Header="名称" Binding="{Binding Name}" Width="*"/>
+                                    <DataGridTextColumn Header="类型" Binding="{Binding Type}" Width="72"/>
+                                    <DataGridTextColumn Header="原始字" Binding="{Binding Raw}" Width="100"/>
+                                    <DataGridTextColumn Header="解码值" Binding="{Binding Value}" Width="90"/>
+                                    <DataGridTextColumn Header="最近成功" Binding="{Binding Updated}" Width="100"/>
+                                    <DataGridTextColumn Header="状态" Binding="{Binding Status}" Width="90"/>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </StackPanel>
+                    </TabItem>
+                    <TabItem Header="统计和 Excel 报表">
+                        <StackPanel Margin="10">
+                            <WrapPanel Margin="0,0,0,7">
+                                <ComboBox x:Name="ScopeInput" Width="124" SelectionChanged="FilterChanged" Margin="0,0,6,0" AutomationProperties.Name="统计范围">
+                                    <ComboBoxItem Content="本批次"/>
+                                    <ComboBoxItem Content="本会话"/>
+                                    <ComboBoxItem Content="历史批次"/>
+                                    <ComboBoxItem Content="自定义时间"/>
                                 </ComboBox>
-                            </StackPanel>
-                            <StackPanel Width="75" Margin="0,0,12,0">
-                                <Label Content="Unit ID" Target="{Binding ElementName=UnitInput}" />
-                                <TextBox x:Name="UnitInput" Text="1"/>
-                            </StackPanel>
-                            <StackPanel Width="120" Margin="0,0,12,0">
-                                <Label Content="零基地址" Target="{Binding ElementName=AddressInput}" />
-                                <TextBox x:Name="AddressInput" Text="144"/>
-                            </StackPanel>
-                            <StackPanel x:Name="QuantityEditor" Width="110" Margin="0,0,12,0">
-                                <Label Content="读取数量" Target="{Binding ElementName=QuantityInput}" />
-                                <TextBox x:Name="QuantityInput" Text="9"/>
-                            </StackPanel>
-                            <StackPanel x:Name="ValueEditor" Width="110" Margin="0,0,12,0" Visibility="Collapsed">
-                                <Label Content="写入值" Target="{Binding ElementName=ValueInput}" />
-                                <TextBox x:Name="ValueInput" Text="0" />
-                            </StackPanel>
-                            <Button x:Name="SendButton" Content="发送" Click="SendClick" VerticalAlignment="Bottom" IsEnabled="False" />
-                        </WrapPanel>
-                    </StackPanel>
-                </Border>
+                                <ComboBox x:Name="HistoryInput" Width="130" DisplayMemberPath="Label" SelectionChanged="FilterChanged" Margin="0,0,6,0"
+                                          AutomationProperties.Name="选择历史批次"/>
+                                <Label Content="开始" Target="{Binding ElementName=FromInput}"/>
+                                <TextBox x:Name="FromInput" Width="143" Margin="0,0,6,0" ToolTip="例如 2026-12-05 08:00" AutomationProperties.Name="开始时间"/>
+                                <Label Content="结束" Target="{Binding ElementName=ToInput}"/>
+                                <TextBox x:Name="ToInput" Width="143" Margin="0,0,6,0" ToolTip="例如 2026-12-05 18:00" AutomationProperties.Name="结束时间"/>
+                                <Button Content="清零并开启新批次" Click="ResetStatsClick"/>
+                            </WrapPanel>
+                            <WrapPanel Margin="0,0,0,7">
+                                <TextBox x:Name="ConnectionFilterInput" Width="106" Margin="0,0,6,0" ToolTip="按连接名称筛选" AutomationProperties.Name="连接筛选"/>
+                                <TextBox x:Name="UnitFilterInput" Width="58" Margin="0,0,6,0" ToolTip="Unit ID / 站号" AutomationProperties.Name="站号筛选"/>
+                                <ComboBox x:Name="FunctionFilterInput" Width="158" DisplayMemberPath="Title" Margin="0,0,6,0"
+                                          AutomationProperties.Name="功能码筛选"/>
+                                <ComboBox x:Name="KindFilterInput" Width="82" Margin="0,0,6,0" AutomationProperties.Name="读写筛选">
+                                    <ComboBoxItem Content="全部读写"/>
+                                    <ComboBoxItem Content="仅读取"/>
+                                    <ComboBoxItem Content="仅写入"/>
+                                </ComboBox>
+                                <ComboBox x:Name="ResultFilterInput" Width="106" DisplayMemberPath="Title" Margin="0,0,6,0" AutomationProperties.Name="结果筛选"/>
+                                <Button Content="应用筛选" Click="ApplyFilterClick"/>
+                                <Button Content="仅失败" Click="FailuresClick"/>
+                            </WrapPanel>
+                            <TextBlock x:Name="CountersText" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,0,6"/>
+                            <TextBlock x:Name="LatencyText" TextWrapping="Wrap" Margin="0,0,0,8"/>
+                            <WrapPanel>
+                                <CheckBox x:Name="ExportSummary" IsChecked="True" Content="通信结果" Margin="0,3,9,0"/>
+                                <CheckBox x:Name="ExportLatency" IsChecked="True" Content="响应时间" Margin="0,3,9,0"/>
+                                <CheckBox x:Name="ExportFailures" IsChecked="True" Content="失败明细" Margin="0,3,9,0"/>
+                                <CheckBox x:Name="ExportJournal" Content="完整流水" Margin="0,3,9,0"/>
+                                <CheckBox x:Name="ExportPoints" Content="解析值" Margin="0,3,9,0"/>
+                                <CheckBox x:Name="ExportRaw" Content="原始报文" Margin="0,3,9,0"/>
+                                <Button Content="预览 / 导出" Click="ExportClick"/>
+                            </WrapPanel>
+                        </StackPanel>
+                    </TabItem>
+                </TabControl>
 
                 <DataGrid x:Name="Transactions" Grid.Row="2" AutoGenerateColumns="False" IsReadOnly="True"
                           CanUserAddRows="False" SelectionMode="Single" SelectionChanged="TransactionChanged"
                           Background="White" BorderBrush="#D4DEEA" AlternatingRowBackground="#F7F9FC" >
                     <DataGrid.Columns>
                         <DataGridTextColumn Header="发送时间" Binding="{Binding Time}" Width="105"/>
+                        <DataGridTextColumn Header="批次" Binding="{Binding Record.BatchNumber}" Width="48"/>
+                        <DataGridTextColumn Header="连接" Binding="{Binding Record.Connection.Name}" Width="96"/>
                         <DataGridTextColumn Header="Unit ID" Binding="{Binding Unit}" Width="66"/>
                         <DataGridTextColumn Header="功能码" Binding="{Binding Function}" Width="72"/>
                         <DataGridTextColumn Header="起始地址" Binding="{Binding Address}" Width="87"/>
                         <DataGridTextColumn Header="数量" Binding="{Binding Quantity}" Width="60"/>
                         <DataGridTextColumn Header="耗时 ms" Binding="{Binding Elapsed}" Width="88"/>
+                        <DataGridTextColumn Header="轮次" Binding="{Binding Record.Round}" Width="50"/>
                         <DataGridTextColumn Header="结果" Binding="{Binding Status}" Width="*"/>
                     </DataGrid.Columns>
                 </DataGrid>
                 <TabControl Grid.Row="4" BorderBrush="#D4DEEA" Background="White">
                     <TabItem Header="报文解析">
                         <TreeView x:Name="PacketTree" BorderThickness="0" Padding="6">
+                            <TreeView.ItemContainerStyle><Style TargetType="TreeViewItem"><Setter Property="IsExpanded" Value="True"/></Style></TreeView.ItemContainerStyle>
                             <TreeView.ItemTemplate>
                                 <HierarchicalDataTemplate ItemsSource="{Binding Children}">
                                     <TextBlock Text="{Binding Label}"/>
