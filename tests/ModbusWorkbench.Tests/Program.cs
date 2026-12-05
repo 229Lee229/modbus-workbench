@@ -1,5 +1,12 @@
 using ModbusWorkbench.Core;
 
+if (args is ["--simulator"] || args is ["--simulator", _])
+{
+    int port = args.Length == 1 ? 1502 : int.Parse(args[1], System.Globalization.CultureInfo.InvariantCulture);
+    await LocalSimulator.RunAsync(port);
+    return;
+}
+
 var read = new ModbusRequest(1, FunctionCode.ReadHoldingRegisters, 144, 9);
 Check("TCP FC03 request", "123400000006010300900009",
     ModbusCodec.EncodeTcpFrame(0x1234, read.UnitId, ModbusCodec.EncodeRequestPdu(read)));
@@ -16,6 +23,7 @@ Console.WriteLine("Four fixed Modbus frame checks passed.");
 await TcpSmokeTests.RunAsync();
 await RtuSmokeTests.RunAsync();
 ReportingTests.Run();
+FunctionMatrix.Run();
 
 static void Check(string name, string expected, byte[] frame)
 {

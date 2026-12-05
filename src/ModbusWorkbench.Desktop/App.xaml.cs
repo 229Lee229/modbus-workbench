@@ -13,9 +13,19 @@ public partial class App : Application
         MainWindow = window;
         if (args.Args.Contains("--verify-startup", StringComparer.Ordinal))
         {
-            window.Loaded += (_, _) => Dispatcher.InvokeAsync(
-                () => Shutdown(),
-                DispatcherPriority.ApplicationIdle);
+            window.Loaded += (_, _) => Dispatcher.InvokeAsync(async () =>
+            {
+                try
+                {
+                    await window.VerifyStartupAsync();
+                    Shutdown();
+                }
+                catch (Exception exception)
+                {
+                    Console.Error.WriteLine(exception);
+                    Shutdown(1);
+                }
+            }, DispatcherPriority.ApplicationIdle);
         }
         window.Show();
     }
