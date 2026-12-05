@@ -36,7 +36,7 @@ internal sealed class WorkbenchWorkflow
         }
     }
 
-    public async Task RunAsync(IReadOnlyList<WorkbenchStep> steps, IReadOnlyList<MonitorPoint> points,
+    public async Task<TransactionRecord?> RunAsync(IReadOnlyList<WorkbenchStep> steps, IReadOnlyList<MonitorPoint> points,
         int rounds, TimeSpan interval, Func<TransactionRecord, Task> publish,
         CancellationToken stopScheduling, CancellationToken shutdown = default)
     {
@@ -59,13 +59,18 @@ internal sealed class WorkbenchWorkflow
                         await Task.Delay(interval, waiting.Token);
                     var step = steps[index];
                     var transaction = await IssueAsync(step.Transport, step.Request, points, round, stopScheduling, shutdown);
+                    bool tcpDisconnected = step.Transport.Settings.Protocol == ProtocolKind.Tcp && !step.Transport.IsConnected;
                     await publish(transaction);
+                    if (tcpDisconnected)
+                        return transaction;
                 }
             }
         }
         catch (OperationCanceledException) when (waiting.IsCancellationRequested)
         {
         }
+
+        return null;
     }
 }
 

@@ -7,6 +7,8 @@ namespace ModbusWorkbench.Infrastructure.Transport;
 
 public sealed class TcpModbusTransport(ConnectionSettings settings) : IModbusTransport
 {
+    private const int MbapPrefixSize = 6;
+    private const int MaxAduSize = 260;
     private readonly SemaphoreSlim gate = new(1, 1);
     private TcpClient? client;
     private ushort transactionId;
@@ -31,9 +33,13 @@ public sealed class TcpModbusTransport(ConnectionSettings settings) : IModbusTra
                 client = connecting;
                 transactionId = 0;
             }
-            catch
+            catch (Exception exception)
             {
                 connecting.Dispose();
+                if (exception is OperationCanceledException && !cancellationToken.IsCancellationRequested)
+                {
+                    throw new TimeoutException($"连接 {Settings.Host}:{Settings.Port} 超时（{Settings.TimeoutMs} ms）。", exception);
+                }
                 throw;
             }
         }
@@ -51,41 +57,44 @@ public sealed class TcpModbusTransport(ConnectionSettings settings) : IModbusTra
         try
         {
             ObjectDisposedException.ThrowIf(disposed, this);
-            if (client?.Connected != true)
+            var connection = client;
+            if (connection?.Connected != true)
             {
+                Close();
                 return new ExchangeResult(TransactionStatus.TransportError, [], [], TimeSpan.Zero, Detail: "TCP 尚未连接。");
             }
 
             ushort expectedId = unchecked(++transactionId);
             byte[] tx = ModbusCodec.EncodeTcpFrame(expectedId, request.UnitId, pdu);
-            byte[] rx = [];
-            NetworkStream stream = client.GetStream();
+            byte[] receiveBuffer = new byte[MaxAduSize];
+            int received = 0;
+            bool sendStarted = false;
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             deadline.CancelAfter(Settings.TimeoutMs);
             long start = Stopwatch.GetTimestamp();
             try
             {
+                NetworkStream stream = connection.GetStream();
+                deadline.Token.ThrowIfCancellationRequested();
+                sendStarted = true;
                 await stream.WriteAsync(tx, deadline.Token).ConfigureAwait(false);
                 while (true)
                 {
-                    byte[] header = new byte[6];
-                    await stream.ReadExactlyAsync(header, deadline.Token).ConfigureAwait(false);
-                    rx = header;
-                    int length = BinaryPrimitives.ReadUInt16BigEndian(header.AsSpan(4));
-                    if (length is < 2 or > 254)
+                    received = 0;
+                    await ReadUntilAsync(stream, MbapPrefixSize).ConfigureAwait(false);
+                    int length = BinaryPrimitives.ReadUInt16BigEndian(receiveBuffer.AsSpan(4, 2));
+                    if (length < 2 || length > MaxAduSize - MbapPrefixSize)
                     {
                         throw new ModbusFrameException("MBAP 长度超出 2–254。");
                     }
 
-                    rx = new byte[6 + length];
-                    header.CopyTo(rx, 0);
-                    await stream.ReadExactlyAsync(rx.AsMemory(6), deadline.Token).ConfigureAwait(false);
-                    TcpFrame frame = ModbusCodec.DecodeTcpFrame(rx);
-                    if (frame.TransactionId != expectedId)
+                    await ReadUntilAsync(stream, MbapPrefixSize + length).ConfigureAwait(false);
+                    if (BinaryPrimitives.ReadUInt16BigEndian(receiveBuffer) != expectedId)
                     {
                         continue;
                     }
 
+                    TcpFrame frame = ModbusCodec.DecodeTcpFrame(receiveBuffer.AsSpan(0, received));
                     if (frame.UnitId != request.UnitId)
                     {
                         throw new ModbusFrameException("TCP 应答 Unit ID 与请求不符。");
@@ -101,21 +110,46 @@ public sealed class TcpModbusTransport(ConnectionSettings settings) : IModbusTra
                 Close();
                 return cancellationToken.IsCancellationRequested
                     ? Result(TransactionStatus.Cancelled, detail: "事务已取消。")
-                    : Result(TransactionStatus.Timeout, detail: request.IsWrite ? "等待应答超时，写入执行结果未知。" : "等待应答超时。");
+                    : Result(TransactionStatus.Timeout, detail: "等待应答超时。");
             }
             catch (ModbusFrameException exception)
             {
                 Close();
                 return Result(TransactionStatus.FrameError, detail: exception.Message);
             }
-            catch (Exception exception) when (exception is SocketException or IOException or ObjectDisposedException)
+            catch (Exception exception) when (exception is SocketException or IOException or InvalidOperationException)
             {
                 Close();
                 return Result(TransactionStatus.TransportError, detail: exception.Message);
             }
 
-            ExchangeResult Result(TransactionStatus status, ModbusResponse? response = null, string? detail = null) =>
-                new(status, tx, rx, Stopwatch.GetElapsedTime(start), response, detail);
+            async Task ReadUntilAsync(NetworkStream stream, int targetSize)
+            {
+                while (received < targetSize)
+                {
+                    int count = await stream.ReadAsync(
+                        receiveBuffer.AsMemory(received, targetSize - received), deadline.Token).ConfigureAwait(false);
+                    if (count == 0)
+                    {
+                        throw new IOException("对端在应答完成前关闭了 TCP 连接。");
+                    }
+
+                    received += count;
+                }
+            }
+
+            ExchangeResult Result(TransactionStatus status, ModbusResponse? response = null, string? detail = null)
+            {
+                if (sendStarted && request.IsWrite && status is
+                        TransactionStatus.Timeout or TransactionStatus.Cancelled or
+                        TransactionStatus.FrameError or TransactionStatus.TransportError)
+                {
+                    detail += " 写入执行结果未知，请用独立读请求核对。";
+                }
+
+                return new ExchangeResult(status, sendStarted ? tx : [], receiveBuffer[..received],
+                    sendStarted ? Stopwatch.GetElapsedTime(start) : TimeSpan.Zero, response, detail);
+            }
         }
         finally
         {

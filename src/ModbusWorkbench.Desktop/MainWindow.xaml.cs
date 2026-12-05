@@ -323,6 +323,8 @@ public partial class MainWindow : Window
             await PublishAsync(record);
             StatusText.Text = record.Result.Detail is null
                 ? StatusName(record.Result.Status) : $"{StatusName(record.Result.Status)}。{record.Result.Detail}";
+            if (transport.Settings.Protocol == ProtocolKind.Tcp && !transport.IsConnected)
+                StatusText.Text += " 请重新连接。";
         }
         catch (Exception exception)
         {
@@ -398,9 +400,14 @@ public partial class MainWindow : Window
             if (write && !ConfirmWrites(steps, rounds))
                 return;
             StatusText.Text = write ? "正在执行连写" : "正在执行读任务";
-            await workflow.RunAsync(steps, points.ToArray(), rounds, TimeSpan.FromMilliseconds(interval),
+            var interruption = await workflow.RunAsync(steps, points.ToArray(), rounds, TimeSpan.FromMilliseconds(interval),
                 PublishAsync, stop.Token, shutdown.Token);
-            StatusText.Text = stop.IsCancellationRequested ? "任务已停止" : "任务执行完毕";
+            if (stop.IsCancellationRequested)
+                StatusText.Text = "任务已停止";
+            else if (interruption is not null)
+                StatusText.Text = $"TCP 连接已断开 · {interruption.Connection.Name}。任务已停止，请重新连接。{interruption.Result.Detail}";
+            else
+                StatusText.Text = "任务执行完毕";
         }
         catch (Exception exception)
         {
@@ -480,6 +487,7 @@ public partial class MainWindow : Window
             RefreshHistory();
         RefreshView(record.Id);
         RefreshPoints();
+        UpdateButtons();
         try
         {
             await Task.Run(() => store.Append(record));

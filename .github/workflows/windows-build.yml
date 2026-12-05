@@ -3,7 +3,8 @@ name: Windows build
 on:
   push:
     branches: [main]
-    paths-ignore: ['**/*.md', '.github/workflows/windows-build.yml']
+    paths-ignore: ['**/*.md']
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -19,5 +20,69 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
-      - name: Build the WPF application
-        run: dotnet build ModbusWorkbench.slnx --configuration Release
+      - name: Publish for Windows x64
+        shell: pwsh
+        run: |
+          dotnet publish src/ModbusWorkbench.Desktop/ModbusWorkbench.Desktop.csproj --configuration Release --runtime win-x64 --self-contained true --output "$env:RUNNER_TEMP\modbus-publish"
+      - name: Package and verify the published application
+        shell: pwsh
+        run: |
+          $publishDir = Join-Path $env:RUNNER_TEMP 'modbus-publish'
+          $packageDir = Join-Path $env:GITHUB_WORKSPACE 'artifacts'
+          $zip = Join-Path $packageDir 'ModbusWorkbench-win-x64.zip'
+          $unpacked = Join-Path $env:RUNNER_TEMP 'modbus-unpacked'
+          New-Item -ItemType Directory -Path $packageDir -Force | Out-Null
+          [System.IO.Compression.ZipFile]::CreateFromDirectory($publishDir, $zip)
+          Expand-Archive -LiteralPath $zip -DestinationPath $unpacked
+
+          $configPath = Join-Path $unpacked 'ModbusWorkbench.Desktop.runtimeconfig.json'
+          $runtimeConfig = Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json
+          $frameworks = @($runtimeConfig.runtimeOptions.includedFrameworks | ForEach-Object { $_.name })
+          if ($frameworks -notcontains 'Microsoft.NETCore.App' -or $frameworks -notcontains 'Microsoft.WindowsDesktop.App') {
+            throw 'The package does not declare bundled .NET and Windows Desktop frameworks.'
+          }
+
+          $exe = Join-Path $unpacked 'ModbusWorkbench.Desktop.exe'
+          foreach ($required in @($exe, (Join-Path $unpacked 'PresentationFramework.dll'), (Join-Path $unpacked 'e_sqlite3.dll'))) {
+            if (-not (Test-Path -LiteralPath $required -PathType Leaf)) {
+              throw "Missing package file: $required"
+            }
+          }
+
+          $app = Start-Process -FilePath $exe -WorkingDirectory $unpacked -WindowStyle Hidden -PassThru
+          try {
+            if (-not $app.WaitForInputIdle(20000)) {
+              throw 'The packaged desktop application did not start in 20 seconds.'
+            }
+            $app.Refresh()
+            if ($app.HasExited) {
+              throw "Desktop startup failed with exit code $($app.ExitCode)."
+            }
+
+            $coreClr = $app.Modules | Where-Object ModuleName -eq 'coreclr.dll' | Select-Object -First 1
+            $bundledCoreClr = Join-Path $unpacked 'coreclr.dll'
+            if ($null -eq $coreClr -or $coreClr.FileName -ne $bundledCoreClr) {
+              throw 'The packaged application did not load the runtime from its extracted directory.'
+            }
+            Write-Host "Loaded bundled runtime: $($coreClr.FileName)"
+          }
+          finally {
+            if (-not $app.HasExited -and $app.CloseMainWindow()) {
+              $app.WaitForExit(4000) | Out-Null
+            }
+            if (-not $app.HasExited) {
+              $app.Kill()
+              $app.WaitForExit()
+            }
+            $app.Dispose()
+          }
+
+          $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
+          Write-Host "ModbusWorkbench-win-x64.zip SHA256 $hash"
+          Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value "ModbusWorkbench-win-x64.zip SHA-256: $hash"
+      - name: Upload Windows x64 package
+        uses: actions/upload-artifact@v7
+        with:
+          path: artifacts/ModbusWorkbench-win-x64.zip
+          archive: false
+          if-no-files-found: error

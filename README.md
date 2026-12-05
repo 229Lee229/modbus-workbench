@@ -2,6 +2,10 @@
 
 Windows x64 上的 Modbus TCP 和 RTU 调试工具。当前分支包含开发计划 M0–M3 的软件实现。
 
+## Windows x64 下载
+
+在 [Windows build](https://github.com/229Lee229/modbus-workbench/actions/workflows/windows-build.yml) 中打开最近一次成功构建，下载 `ModbusWorkbench-win-x64.zip`。解压整个 ZIP 后运行 `ModbusWorkbench.Desktop.exe`。包内包含 Windows Desktop 运行时。
+
 ## 构建与启动
 
 在 Windows 上准备 .NET 10 SDK。仓库根目录的 `global.json` 指定 SDK 版本。
@@ -16,7 +20,8 @@ dotnet run --project src/ModbusWorkbench.Desktop -c Release
 ## 数据和统计
 
 - 输入地址采用 Modbus PDU 零基地址，支持十进制与 `0x` 前缀的十六进制。按设备手册转换 `4xxxx` 引用地址。
-- 发送写入后发生超时，执行结果未知。可用独立读回核对实际值。
+- TCP 连接中断时，当前任务会记录失败并停止。重新连接后可再次启动任务。
+- TCP 写请求开始发送后，遇到超时、断线或异常报文时，执行结果未知。请用独立读请求核对实际值。
 - 清零开始新统计批次。在途请求归入发出时的批次。失败率使用失败数除以成功数与失败数之和。响应时间仅统计成功事务。
 - 连接配置和 SQLite 事务记录保存在 `%LOCALAPPDATA%\ModbusWorkbench`。Excel 报告基于导出触发时的筛选结果。
 
