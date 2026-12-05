@@ -14,6 +14,7 @@ if (ModbusCodec.DecodeResponse(read, [0x83, 0x02]).ExceptionCode != 2)
 }
 Console.WriteLine("Four fixed Modbus frame checks passed.");
 await TcpSmokeTests.RunAsync();
+await RtuSmokeTests.RunAsync();
 
 static void Check(string name, string expected, byte[] frame)
 {
