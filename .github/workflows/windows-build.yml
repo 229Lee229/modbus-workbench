@@ -1,0 +1,25 @@
+name: Windows build and tests
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**/*.md', '.github/workflows/windows-build.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      - name: Build the WPF application
+        run: dotnet build ModbusWorkbench.slnx --configuration Release
+      - name: Verify protocol, transports, statistics and reports
+        run: dotnet run --project tests/ModbusWorkbench.Tests --configuration Release --no-build
