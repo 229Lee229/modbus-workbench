@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/ModbusWorkbench.Core/ModbusWorkbench.Core.csproj" />
+    <Project Path="src/ModbusWorkbench.Infrastructure/ModbusWorkbench.Infrastructure.csproj" />
+    <Project Path="src/ModbusWorkbench.Desktop/ModbusWorkbench.Desktop.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/ModbusWorkbench.Tests/ModbusWorkbench.Tests.csproj" />
+  </Folder>
+</Solution>

@@ -1,0 +1,12 @@
+<Window x:Class="ModbusWorkbench.Desktop.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Modbus Workbench" Width="1100" Height="740"
+        WindowStartupLocation="CenterScreen">
+    <Grid Margin="32">
+        <StackPanel>
+            <TextBlock Text="Modbus Workbench" FontSize="28" FontWeight="SemiBold" />
+            <TextBlock Margin="0,12,0,0" Text="Modbus TCP / RTU" />
+        </StackPanel>
+    </Grid>
+</Window>
