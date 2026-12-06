@@ -1,0 +1,55 @@
+name: Publish Modbus Workbench v0.1.0
+
+on:
+  push:
+    branches: [release/v0.1.0]
+    paths: ['.github/workflows/publish-v0.1.0.yml']
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Download the verified Windows x64 build
+        uses: actions/download-artifact@v8
+        with:
+          artifact-ids: '15973703717'
+          run-id: '47618141394'
+          github-token: ${{ github.token }}
+          path: verified-build
+      - name: Publish the verified ZIP
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          asset=ModbusWorkbench-v0.1.0-win-x64.zip
+          mv "verified-build/ModbusWorkbench-win-x64.zip" "$asset"
+          printf '%s  %s\n' e16392584c8679a42fdd873fbcfd492d8a1e834d4dad0e591c680ce85c7af210 "$asset" | sha256sum --check
+
+          cat > release-notes.md <<'NOTES'
+          First public release of Modbus Workbench for Windows x64.
+
+          - Modbus TCP and RTU requests, batch polling, and point monitoring.
+          - Packet inspection with prominent decoded values and raw TX/RX frames.
+          - Transaction history, communication statistics, and Excel exports.
+          - English by default, with a Simplified Chinese option and a saved language preference.
+
+          Download and extract `ModbusWorkbench-v0.1.0-win-x64.zip`, then launch `ModbusWorkbench.Desktop.exe`. The ZIP includes the required .NET runtime.
+
+          ## 简体中文
+
+          首个公开版本，适用于 Windows x64。支持 Modbus TCP / RTU 读写、批量轮询、点位监视、报文解析、事务历史和 Excel 导出。首次启动默认英文，可在窗口右上角切换为简体中文。
+
+          下载并解压 ZIP 后，运行 `ModbusWorkbench.Desktop.exe`。
+
+          SHA-256 `e16392584c8679a42fdd873fbcfd492d8a1e834d4dad0e591c680ce85c7af210`
+          NOTES
+
+          gh release create v0.1.0 "$asset" --repo "$GITHUB_REPOSITORY" \
+            --target c2057d4980064efb6b51a4039312b6ed14336021 --title "Modbus Workbench v0.1.0" \
+            --notes-file release-notes.md --draft
+          gh release edit v0.1.0 --repo "$GITHUB_REPOSITORY" --draft=false --latest
