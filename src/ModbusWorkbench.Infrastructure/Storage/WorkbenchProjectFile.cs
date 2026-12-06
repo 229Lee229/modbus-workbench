@@ -21,7 +21,8 @@ public static class WorkbenchProjectFile
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
         WriteIndented = true,
-        RespectRequiredConstructorParameters = true
+        RespectRequiredConstructorParameters = true,
+        RespectNullableAnnotations = true
     };
 
     public static async Task<WorkbenchProject> LoadAsync(string path, CancellationToken cancellationToken = default)
