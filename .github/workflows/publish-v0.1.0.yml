@@ -21,13 +21,20 @@ jobs:
           run-id: '47618141394'
           github-token: ${{ github.token }}
           path: verified-build
+          skip-decompress: true
       - name: Publish the verified ZIP
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           asset=ModbusWorkbench-v0.1.0-win-x64.zip
-          mv "verified-build/ModbusWorkbench-win-x64.zip" "$asset"
+          shopt -s nullglob
+          downloads=(verified-build/*)
+          if (("${#downloads[@]}" != 1)) || [[ ! -f "${downloads[0]}" ]]; then
+            echo "Expected one downloaded ZIP file." >&2
+            exit 1
+          fi
+          mv -- "${downloads[0]}" "$asset"
           printf '%s  %s\n' e16392584c8679a42fdd873fbcfd492d8a1e834d4dad0e591c680ce85c7af210 "$asset" | sha256sum --check
 
           cat > release-notes.md <<'NOTES'
