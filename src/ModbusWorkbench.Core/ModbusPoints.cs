@@ -1,5 +1,7 @@
 using System.Globalization;
 
+using static ModbusWorkbench.Core.WorkbenchLanguage;
+
 namespace ModbusWorkbench.Core;
 
 public enum ModbusArea { Coils, DiscreteInputs, HoldingRegisters, InputRegisters }
@@ -21,7 +23,7 @@ public static class ModbusPoints
 
     public static ushort ParseAddress(string text) =>
         TryParseAddress(text, out ushort address) ? address :
-            throw new FormatException("地址须为 0–65535 或 0x0000–0xFFFF。");
+            throw new FormatException(T("Enter an address in 0–65535 or 0x0000–0xFFFF.", "地址须为 0–65535 或 0x0000–0xFFFF。"));
 
     public static ModbusArea GetArea(FunctionCode function) => function switch
     {
@@ -46,7 +48,7 @@ public static class ModbusPoints
         int count = WordCount(type);
         if (words.Length < count)
         {
-            throw new ArgumentException("可用原始字不足。", nameof(words));
+            throw new ArgumentException(T("There are not enough raw words to decode the value.", "可用原始字不足。"), nameof(words));
         }
         if (count == 1)
         {

@@ -3,6 +3,7 @@ using System.IO.Compression;
 using System.Xml;
 using System.Xml.Linq;
 using ModbusWorkbench.Core;
+using static ModbusWorkbench.Core.WorkbenchLanguage;
 
 namespace ModbusWorkbench.Infrastructure.Reporting;
 
@@ -16,12 +17,13 @@ public static class ExcelReportWriter
     private static readonly XNamespace Types = "http://schemas.openxmlformats.org/package/2006/content-types";
     private const int DataLimit = 1_048_575;
 
-    public static IReadOnlyList<ReportSheetPreview> Preview(ReportSnapshot snapshot, ReportOptions options) =>
-        BuildSheets(snapshot, options).Select(sheet => new ReportSheetPreview(sheet.Name, sheet.Count)).ToArray();
+    public static IReadOnlyList<ReportSheetPreview> Preview(ReportSnapshot snapshot, ReportOptions options, bool chinese = false) =>
+        BuildSheets(snapshot, options, chinese).Select(sheet => new ReportSheetPreview(sheet.Name, sheet.Count)).ToArray();
 
-    public static void Write(string path, ReportSnapshot snapshot, ReportOptions options, CancellationToken cancellationToken = default)
+    public static void Write(string path, ReportSnapshot snapshot, ReportOptions options, CancellationToken cancellationToken = default,
+        bool chinese = false)
     {
-        var sheets = BuildSheets(snapshot, options).ToArray();
+        var sheets = BuildSheets(snapshot, options, chinese).ToArray();
         string fullPath = Path.GetFullPath(path);
         string temporary = Path.Combine(Path.GetDirectoryName(fullPath)!, $".modbus-report-{Guid.NewGuid():N}.tmp");
         try
@@ -86,82 +88,97 @@ public static class ExcelReportWriter
         }
     }
 
-    private static IEnumerable<ReportSheet> BuildSheets(ReportSnapshot snapshot, ReportOptions options)
+    private static IEnumerable<ReportSheet> BuildSheets(ReportSnapshot snapshot, ReportOptions options, bool chinese)
     {
-        if (options == 0 || (options & ~ReportOptions.All) != 0)
-            throw new ArgumentException("请至少选择一个导出模块。", nameof(options));
+        string L(string english, string translated) => Select(chinese, english, translated);
 
+        if (options == 0 || (options & ~ReportOptions.All) != 0)
+            throw new ArgumentException(L("Select at least one export module.", "请至少选择一个导出模块。"), nameof(options));
+
+        var modules = new (ReportOptions Option, string Title)[]
+        {
+            (ReportOptions.Summary, L("Communication", "通信结果")),
+            (ReportOptions.Latency, L("Response times", "响应时间")),
+            (ReportOptions.Failures, L("Failures", "失败明细")),
+            (ReportOptions.Journal, L("Journal", "事务流水")),
+            (ReportOptions.ParsedValues, L("Parsed values", "解析值")),
+            (ReportOptions.RawFrames, L("Raw frames", "原始报文"))
+        };
         var filter = snapshot.Filter;
         var metadata = new List<object?[]>
         {
-            new object?[] {"取数时间", snapshot.CapturedAt},
-            new object?[] {"会话", filter.SessionId?.ToString() ?? "全部"},
-            new object?[] {"批次", filter.BatchNumber?.ToString(CultureInfo.InvariantCulture) ?? "全部"},
-            new object?[] {"开始时间（包含）", filter.From},
-            new object?[] {"结束时间（包含）", filter.To},
-            new object?[] {"连接", filter.ConnectionName ?? "全部"},
-            new object?[] {"Unit ID / 站号", filter.UnitId},
-            new object?[] {"功能码", Function(filter.Function)},
-            new object?[] {"读写", filter.IsWrite is bool write ? (write ? "写" : "读") : "全部"},
-            new object?[] {"结果", filter.Status?.ToString() ?? "全部"},
-            new object?[] {"仅失败", filter.FailuresOnly ? "是" : "否"},
-            new object?[] {"选中模块", options.ToString()},
-            new object?[] {"事务数", snapshot.Transactions.Count},
-            new object?[] {"统计口径", "已完成 = 成功 + 失败。取消和连接失败另计。响应时间仅统计成功事务。P95 使用最邻近秩。"}
+            new object?[] {L("Captured at", "取数时间"), snapshot.CapturedAt},
+            new object?[] {L("Session", "会话"), filter.SessionId?.ToString() ?? L("All", "全部")},
+            new object?[] {L("Batch", "批次"), filter.BatchNumber?.ToString(CultureInfo.InvariantCulture) ?? L("All", "全部")},
+            new object?[] {L("Start time (inclusive)", "开始时间（包含）"), filter.From},
+            new object?[] {L("End time (inclusive)", "结束时间（包含）"), filter.To},
+            new object?[] {L("Connection", "连接"), filter.ConnectionName ?? L("All", "全部")},
+            new object?[] {L("Unit ID", "Unit ID / 站号"), filter.UnitId},
+            new object?[] {L("Function code", "功能码"), Function(filter.Function)},
+            new object?[] {L("Operation", "读写"), filter.IsWrite is bool write ? (write ? L("Write", "写") : L("Read", "读")) : L("All", "全部")},
+            new object?[] {L("Result", "结果"), filter.Status is { } status ? StatusLabel(status, chinese) : L("All", "全部")},
+            new object?[] {L("Failures only", "仅失败"), filter.FailuresOnly ? L("Yes", "是") : L("No", "否")},
+            new object?[] {L("Selected modules", "选中模块"), string.Join(", ", modules.Where(module => options.HasFlag(module.Option)).Select(module => module.Title))},
+            new object?[] {L("Transactions", "事务数"), snapshot.Transactions.Count},
+            new object?[] {L("Counting rules", "统计口径"), L("Completed = successful + failed requests. Cancellations and connection failures are counted separately. Response times include only successful requests. P95 uses the nearest-rank method.", "已完成 = 成功 + 失败。取消和连接失败另计。响应时间仅统计成功事务。P95 使用最邻近秩。")}
         };
         foreach (var setup in snapshot.Transactions.Select(row => row.Connection).Distinct())
         {
             string target = setup.Protocol == ProtocolKind.Tcp ? $"{setup.Host}:{setup.Port}" :
                 $"{setup.SerialPortName}, {setup.BaudRate} baud, {setup.DataBits} bits, {setup.Parity}, {setup.StopBits}";
-            metadata.Add([$"连接参数 · {setup.Name}", $"{setup.Protocol} | {target} | {setup.TimeoutMs} ms"]);
+            metadata.Add([L($"Connection settings · {setup.Name}", $"连接参数 · {setup.Name}"), $"{setup.Protocol} | {target} | {setup.TimeoutMs} ms"]);
         }
-        yield return new ReportSheet("Metadata", ["项目", "值"], metadata, metadata.Count);
+        yield return new ReportSheet(L("Metadata", "工作簿信息"), [L("Item", "项目"), L("Value", "值")], metadata, metadata.Count);
 
-        var groups = new List<Group> { new("合计", null, snapshot.Statistics) };
+        var groups = new List<Group> { new(L("Total", "合计"), null, snapshot.Statistics) };
         groups.AddRange(snapshot.Transactions.GroupBy(row => (Name: row.Connection.Name, UnitId: row.Request?.UnitId))
             .OrderBy(group => group.Key.Name, StringComparer.OrdinalIgnoreCase).ThenBy(group => group.Key.UnitId)
             .Select(group => new Group(group.Key.Name, group.Key.UnitId, TransactionStatistics.Calculate(group))));
 
         if (options.HasFlag(ReportOptions.Summary))
-            yield return new ReportSheet("Communication",
-                ["连接", "Unit ID", "已完成", "成功", "失败", "失败率", "主动取消", "连接失败"],
+            yield return new ReportSheet(L("Communication", "通信结果"),
+                [L("Connection", "连接"), "Unit ID", L("Completed", "已完成"), L("Succeeded", "成功"), L("Failed", "失败"), L("Failure rate", "失败率"), L("Cancelled", "主动取消"), L("Connection failures", "连接失败")],
                 groups.Select(group => new object?[] { group.Name, group.Unit, group.Stats.Completed, group.Stats.Successes,
                     group.Stats.Failures, new Percent(group.Stats.FailureRate), group.Stats.Cancelled, group.Stats.ConnectionFailures }), groups.Count);
         if (options.HasFlag(ReportOptions.Latency))
-            yield return new ReportSheet("Response times",
-                ["连接", "Unit ID", "样本", "最短 ms", "平均 ms", "中位 ms", "P95 ms", "最长 ms"],
+            yield return new ReportSheet(L("Response times", "响应时间"),
+                [L("Connection", "连接"), "Unit ID", L("Samples", "样本"), L("Minimum (ms)", "最短 ms"), L("Mean (ms)", "平均 ms"), L("Median (ms)", "中位 ms"), L("P95 (ms)", "P95 ms"), L("Maximum (ms)", "最长 ms")],
                 groups.Select(group => new object?[] { group.Name, group.Unit, group.Stats.Latency.Count, group.Stats.Latency.MinMs,
                     group.Stats.Latency.MeanMs, group.Stats.Latency.MedianMs, group.Stats.Latency.P95Ms, group.Stats.Latency.MaxMs }), groups.Count);
         if (options.HasFlag(ReportOptions.Failures))
-            yield return Journal("Failures", snapshot.Transactions.Where(row => TransactionStatistics.IsFailure(row.Result.Status)), snapshot.Statistics.Failures);
+            yield return Journal(L("Failures", "失败明细"), snapshot.Transactions.Where(row => TransactionStatistics.IsFailure(row.Result.Status)), snapshot.Statistics.Failures, chinese);
         if (options.HasFlag(ReportOptions.Journal))
-            yield return Journal("Journal", snapshot.Transactions, snapshot.Transactions.Count);
+            yield return Journal(L("Journal", "事务流水"), snapshot.Transactions, snapshot.Transactions.Count, chinese);
         if (options.HasFlag(ReportOptions.ParsedValues))
-            yield return new ReportSheet("Parsed values",
-                ["事务 ID", "开始时间", "连接", "Unit ID", "功能码", "线上地址", "名称", "类型", "解码值", "原始字"],
+            yield return new ReportSheet(L("Parsed values", "解析值"),
+                [L("Transaction ID", "事务 ID"), L("Started at", "开始时间"), L("Connection", "连接"), "Unit ID", L("Function code", "功能码"), L("Wire address", "线上地址"), L("Name", "名称"), L("Type", "类型"), L("Decoded value", "解码值"), L("Raw words", "原始字")],
                 snapshot.Transactions.SelectMany(row => (row.ParsedValues ?? []).Select(point => new object?[]
                 {
                     row.Id.ToString("D"), row.StartedAt, row.Connection.Name, row.Request?.UnitId, Function(row.Request?.Function),
-                    point.Address, point.Name, point.DataType, point.Value, string.Join(" ", point.RawWords.Select(word => $"0x{word:X4}"))
+                    point.Address, PointLabel(point.Name, point.Address, chinese), point.DataType, point.Value, string.Join(" ", point.RawWords.Select(word => $"0x{word:X4}"))
                 })), snapshot.Transactions.Sum(row => row.ParsedValues?.Length ?? 0));
         if (options.HasFlag(ReportOptions.RawFrames))
-            yield return new ReportSheet("Raw frames", ["事务 ID", "开始时间", "连接", "Unit ID", "功能码", "TX", "RX"],
+            yield return new ReportSheet(L("Raw frames", "原始报文"), [L("Transaction ID", "事务 ID"), L("Started at", "开始时间"), L("Connection", "连接"), "Unit ID", L("Function code", "功能码"), "TX", "RX"],
                 snapshot.Transactions.Select(row => new object?[] { row.Id.ToString("D"), row.StartedAt, row.Connection.Name,
                     row.Request?.UnitId, Function(row.Request?.Function), Hex(row.Result.Tx), Hex(row.Result.Rx) }), snapshot.Transactions.Count);
     }
 
-    private static ReportSheet Journal(string name, IEnumerable<TransactionRecord> transactions, int count) => new(
-        name, ["事务 ID", "会话 ID", "批次", "发送时间", "连接", "协议", "Unit ID", "功能码", "读写", "线上地址", "数量", "写入值",
-               "轮次", "尝试", "结果", "耗时 ms", "设备异常码", "说明"],
-        transactions.Select(row => new object?[]
-        {
-            row.Id.ToString("D"), row.SessionId.ToString("D"), row.BatchNumber, row.StartedAt, row.Connection.Name, row.Connection.Protocol.ToString(),
-            row.Request?.UnitId, Function(row.Request?.Function), row.Request?.IsWrite switch {true => "写", false => "读", _ => null},
-            row.Request?.Address, row.Request?.Quantity,
-            row.Request?.Values is { } values ? string.Join(" ", values.Select(value => $"0x{value:X4}")) : null,
-            row.Round, row.Attempts, row.Result.Status.ToString(), row.Result.Elapsed.TotalMilliseconds,
-            row.Result.Response?.ExceptionCode is byte code ? $"0x{code:X2}" : null, row.Result.Detail
-        }), count);
+    private static ReportSheet Journal(string name, IEnumerable<TransactionRecord> transactions, int count, bool chinese)
+    {
+        string L(string english, string translated) => Select(chinese, english, translated);
+        return new(
+            name, [L("Transaction ID", "事务 ID"), L("Session ID", "会话 ID"), L("Batch", "批次"), L("Sent at", "发送时间"), L("Connection", "连接"), L("Protocol", "协议"), "Unit ID", L("Function code", "功能码"), L("Operation", "读写"), L("Wire address", "线上地址"), L("Quantity", "数量"), L("Write values", "写入值"),
+                   L("Round", "轮次"), L("Attempts", "尝试"), L("Result", "结果"), L("Elapsed (ms)", "耗时 ms"), L("Device exception code", "设备异常码"), L("Details", "说明")],
+            transactions.Select(row => new object?[]
+            {
+                row.Id.ToString("D"), row.SessionId.ToString("D"), row.BatchNumber, row.StartedAt, row.Connection.Name, row.Connection.Protocol.ToString(),
+                row.Request?.UnitId, Function(row.Request?.Function), row.Request?.IsWrite switch {true => L("Write", "写"), false => L("Read", "读"), _ => null},
+                row.Request?.Address, row.Request?.Quantity,
+                row.Request?.Values is { } values ? string.Join(" ", values.Select(value => $"0x{value:X4}")) : null,
+                row.Round, row.Attempts, StatusLabel(row.Result.Status, chinese), row.Result.Elapsed.TotalMilliseconds,
+                row.Result.Response?.ExceptionCode is byte code ? $"0x{code:X2}" : null, row.Result.Detail
+            }), count);
+    }
 
     private static void SaveSheet(ZipArchive zip, int id, string[] headers, object?[][] rows, CancellationToken cancellationToken)
     {
@@ -172,7 +189,8 @@ public static class ExcelReportWriter
                     new XAttribute("activePane", "bottomLeft"), new XAttribute("state", "frozen")))),
             new XElement(Sheet + "cols", headers.Select((header, index) => new XElement(Sheet + "col",
                 new XAttribute("min", index + 1), new XAttribute("max", index + 1),
-                new XAttribute("width", header.Contains("时间", StringComparison.Ordinal) || header.EndsWith("ID", StringComparison.Ordinal) ? 34 : 20),
+                new XAttribute("width", header.Contains("时间", StringComparison.Ordinal) || header.EndsWith(" at", StringComparison.Ordinal) ||
+                    header.EndsWith("ID", StringComparison.Ordinal) ? 34 : 20),
                 new XAttribute("customWidth", 1)))),
             new XStreamingElement(Sheet + "sheetData", Row(1, headers, true),
                 rows.Select((row, index) =>

@@ -3,6 +3,8 @@ using System.Diagnostics;
 using System.Net.Sockets;
 using ModbusWorkbench.Core;
 
+using static ModbusWorkbench.Core.WorkbenchLanguage;
+
 namespace ModbusWorkbench.Infrastructure.Transport;
 
 public sealed class TcpModbusTransport(ConnectionSettings settings) : IModbusTransport
@@ -38,7 +40,7 @@ public sealed class TcpModbusTransport(ConnectionSettings settings) : IModbusTra
                 connecting.Dispose();
                 if (exception is OperationCanceledException && !cancellationToken.IsCancellationRequested)
                 {
-                    throw new TimeoutException($"连接 {Settings.Host}:{Settings.Port} 超时（{Settings.TimeoutMs} ms）。", exception);
+                    throw new TimeoutException(T($"Connection to {Settings.Host}:{Settings.Port} timed out after {Settings.TimeoutMs} ms.", $"连接 {Settings.Host}:{Settings.Port} 超时（{Settings.TimeoutMs} ms）。"), exception);
                 }
                 throw;
             }
@@ -61,7 +63,7 @@ public sealed class TcpModbusTransport(ConnectionSettings settings) : IModbusTra
             if (connection?.Connected != true)
             {
                 Close();
-                return new ExchangeResult(TransactionStatus.TransportError, [], [], TimeSpan.Zero, Detail: "TCP 尚未连接。");
+                return new ExchangeResult(TransactionStatus.TransportError, [], [], TimeSpan.Zero, Detail: T("TCP is not connected.", "TCP 尚未连接。"));
             }
 
             ushort expectedId = unchecked(++transactionId);
@@ -87,7 +89,7 @@ public sealed class TcpModbusTransport(ConnectionSettings settings) : IModbusTra
                     int length = BinaryPrimitives.ReadUInt16BigEndian(receiveBuffer.AsSpan(4, 2));
                     if (length < 2 || length > MaxAduSize - MbapPrefixSize)
                     {
-                        throw new ModbusFrameException("MBAP 长度超出 2–254。");
+                        throw new ModbusFrameException(T("The MBAP length must be between 2 and 254.", "MBAP 长度超出 2–254。"));
                     }
 
                     await ReadUntilAsync(stream, MbapPrefixSize + length).ConfigureAwait(false);
@@ -99,7 +101,7 @@ public sealed class TcpModbusTransport(ConnectionSettings settings) : IModbusTra
                     TcpFrame frame = ModbusCodec.DecodeTcpFrame(receiveBuffer.AsSpan(0, received));
                     if (frame.UnitId != request.UnitId)
                     {
-                        throw new ModbusFrameException("TCP 应答 Unit ID 与请求不符。");
+                        throw new ModbusFrameException(T("The TCP response Unit ID does not match the request.", "TCP 应答 Unit ID 与请求不符。"));
                     }
 
                     ModbusResponse response = ModbusCodec.DecodeResponse(request, frame.Pdu);
@@ -118,8 +120,8 @@ public sealed class TcpModbusTransport(ConnectionSettings settings) : IModbusTra
                 }
 
                 return cancelled
-                    ? Result(TransactionStatus.Cancelled, detail: "事务已取消。")
-                    : Result(TransactionStatus.Timeout, detail: keepConnection ? "等待应答超时，连接保持。" : "等待应答超时。");
+                    ? Result(TransactionStatus.Cancelled, detail: T("The transaction was cancelled.", "事务已取消。"))
+                    : Result(TransactionStatus.Timeout, detail: keepConnection ? T("Response timed out. The connection remains open.", "等待应答超时，连接保持。") : T("Response timed out.", "等待应答超时。"));
             }
             catch (ModbusFrameException exception)
             {
@@ -140,7 +142,7 @@ public sealed class TcpModbusTransport(ConnectionSettings settings) : IModbusTra
                         receiveBuffer.AsMemory(received, targetSize - received), deadline.Token).ConfigureAwait(false);
                     if (count == 0)
                     {
-                        throw new IOException("对端在应答完成前关闭了 TCP 连接。");
+                        throw new IOException(T("The remote endpoint closed the TCP connection before the response was complete.", "对端在应答完成前关闭了 TCP 连接。"));
                     }
 
                     received += count;
@@ -153,7 +155,7 @@ public sealed class TcpModbusTransport(ConnectionSettings settings) : IModbusTra
                         TransactionStatus.Timeout or TransactionStatus.Cancelled or
                         TransactionStatus.FrameError or TransactionStatus.TransportError)
                 {
-                    detail += " 写入执行结果未知，请用独立读请求核对。";
+                    detail += T(" The write outcome is unknown. Verify with a separate read request.", " 写入执行结果未知，请用独立读请求核对。");
                 }
 
                 return new ExchangeResult(status, sendStarted ? tx : [], receiveBuffer[..received],

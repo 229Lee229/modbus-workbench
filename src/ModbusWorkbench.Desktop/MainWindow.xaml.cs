@@ -8,21 +8,22 @@ using System.Windows.Controls;
 using ModbusWorkbench.Core;
 using ModbusWorkbench.Infrastructure.Storage;
 using ModbusWorkbench.Infrastructure.Transport;
+using static ModbusWorkbench.Core.WorkbenchLanguage;
 
 namespace ModbusWorkbench.Desktop;
 
 public partial class MainWindow : Window
 {
-    private static readonly FunctionChoice[] Functions =
+    private static FunctionChoice[] Functions =>
     [
-        new(FunctionCode.ReadCoils, "0x01 读线圈"),
-        new(FunctionCode.ReadDiscreteInputs, "0x02 读离散输入"),
-        new(FunctionCode.ReadHoldingRegisters, "0x03 读保持寄存器"),
-        new(FunctionCode.ReadInputRegisters, "0x04 读输入寄存器"),
-        new(FunctionCode.WriteSingleCoil, "0x05 写单线圈"),
-        new(FunctionCode.WriteSingleRegister, "0x06 写单寄存器"),
-        new(FunctionCode.WriteMultipleCoils, "0x0F 写多线圈"),
-        new(FunctionCode.WriteMultipleRegisters, "0x10 写多寄存器")
+        new(FunctionCode.ReadCoils, T("0x01 Read Coils", "0x01 读线圈")),
+        new(FunctionCode.ReadDiscreteInputs, T("0x02 Read Discrete Inputs", "0x02 读离散输入")),
+        new(FunctionCode.ReadHoldingRegisters, T("0x03 Read Holding Registers", "0x03 读保持寄存器")),
+        new(FunctionCode.ReadInputRegisters, T("0x04 Read Input Registers", "0x04 读输入寄存器")),
+        new(FunctionCode.WriteSingleCoil, T("0x05 Write Single Coil", "0x05 写单线圈")),
+        new(FunctionCode.WriteSingleRegister, T("0x06 Write Single Register", "0x06 写单寄存器")),
+        new(FunctionCode.WriteMultipleCoils, T("0x0F Write Multiple Coils", "0x0F 写多线圈")),
+        new(FunctionCode.WriteMultipleRegisters, T("0x10 Write Multiple Registers", "0x10 写多寄存器"))
     ];
     private static readonly string DataDirectory =
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ModbusWorkbench");
@@ -51,21 +52,15 @@ public partial class MainWindow : Window
 
     public MainWindow()
     {
+        WorkbenchLanguage.Current.UseChinese = ReadPreferredLanguage();
         InitializeComponent();
+        LanguageInput.SelectedIndex = WorkbenchLanguage.Current.UseChinese ? 1 : 0;
         ConnectionNameInput.ItemsSource = profileNames;
+        ConnectionNameInput.Text = T("Local TCP", "本机 TCP");
         ProtocolInput.SelectedIndex = 0;
-        ParityInput.ItemsSource = Enum.GetValues<SerialParity>();
-        ParityInput.SelectedItem = SerialParity.Even;
-        StopInput.ItemsSource = Enum.GetValues<SerialStopBits>();
-        StopInput.SelectedItem = SerialStopBits.One;
-        FunctionInput.ItemsSource = Functions;
-        FunctionInput.SelectedIndex = 2;
-        PointAreaInput.ItemsSource = Enum.GetValues<ModbusArea>();
-        PointAreaInput.SelectedItem = ModbusArea.HoldingRegisters;
+        RefreshLanguageChoices();
         PointTypeInput.ItemsSource = Enum.GetValues<PointDataType>();
         PointTypeInput.SelectedItem = PointDataType.UInt16;
-        WordOrderInput.ItemsSource = Enum.GetValues<WordOrder>();
-        WordOrderInput.SelectedItem = WordOrder.HighWordFirst;
         QueuedTasks.ItemsSource = tasks;
         InitializeFilters();
         initialized = true;
@@ -74,6 +69,97 @@ public partial class MainWindow : Window
         UpdateButtons();
         RefreshView();
     }
+
+    private static string LanguagePath => Path.Combine(DataDirectory, "language.txt");
+
+    private static bool ReadPreferredLanguage()
+    {
+        try
+        {
+            return File.Exists(LanguagePath) && File.ReadAllText(LanguagePath).Trim() == "zh-CN";
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    private void LanguageChanged(object sender, SelectionChangedEventArgs args)
+    {
+        if (!initialized || LanguageInput.SelectedIndex < 0)
+            return;
+
+        bool chinese = LanguageInput.SelectedIndex == 1;
+        WorkbenchLanguage.Current.UseChinese = chinese;
+        RefreshLanguageChoices();
+        RefreshFilterChoices();
+        RefreshPoints();
+        RefreshView();
+
+        string name = ProfileName;
+        StatusText.Text = CurrentTransport?.IsConnected == true
+            ? T($"Connected · {name}", $"已连接 · {name}")
+            : T("Disconnected", "未连接");
+
+        try
+        {
+            Directory.CreateDirectory(DataDirectory);
+            File.WriteAllText(LanguagePath, chinese ? "zh-CN" : "en");
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            StatusText.Text = T($"Could not save the language preference. {exception.Message}",
+                $"无法保存语言偏好。{exception.Message}");
+        }
+    }
+
+    private void RefreshLanguageChoices()
+    {
+        int selectedFunction = FunctionInput.SelectedIndex;
+        FunctionInput.ItemsSource = Functions;
+        FunctionInput.SelectedIndex = selectedFunction >= 0 ? selectedFunction : 2;
+
+        SetEnumChoices(ParityInput, SerialParity.Even, parity => parity switch
+        {
+            SerialParity.None => T("None", "无校验"),
+            SerialParity.Odd => T("Odd", "奇校验"),
+            SerialParity.Even => T("Even", "偶校验"),
+            SerialParity.Mark => T("Mark", "标记"),
+            SerialParity.Space => T("Space", "空格"),
+            _ => parity.ToString()
+        });
+        SetEnumChoices(StopInput, SerialStopBits.One, bits => bits switch
+        {
+            SerialStopBits.One => "1",
+            SerialStopBits.OnePointFive => "1.5",
+            SerialStopBits.Two => "2",
+            _ => bits.ToString()
+        });
+        SetEnumChoices(PointAreaInput, ModbusArea.HoldingRegisters, area => area switch
+        {
+            ModbusArea.Coils => T("Coils", "线圈"),
+            ModbusArea.DiscreteInputs => T("Discrete inputs", "离散输入"),
+            ModbusArea.HoldingRegisters => T("Holding registers", "保持寄存器"),
+            ModbusArea.InputRegisters => T("Input registers", "输入寄存器"),
+            _ => area.ToString()
+        });
+        SetEnumChoices(WordOrderInput, WordOrder.HighWordFirst, order => order switch
+        {
+            WordOrder.HighWordFirst => T("High word first", "高字在前"),
+            WordOrder.LowWordFirst => T("Low word first", "低字在前"),
+            _ => order.ToString()
+        });
+    }
+
+    private static void SetEnumChoices<TValue>(ComboBox control, TValue defaultValue, Func<TValue, string> label)
+        where TValue : struct, Enum
+    {
+        var selected = control.SelectedValue is TValue value ? value : defaultValue;
+        control.ItemsSource = Enum.GetValues<TValue>().Select(item => new EnumChoice<TValue>(item, label(item))).ToArray();
+        control.SelectedValue = selected;
+    }
+
+    private sealed record EnumChoice<TValue>(TValue Value, string Label);
 
     private async void LoadData(object sender, RoutedEventArgs args)
     {
@@ -93,7 +179,7 @@ public partial class MainWindow : Window
         }
         catch (Exception exception)
         {
-            StatusText.Text = $"连接配置载入失败。{exception.Message}";
+            StatusText.Text = T($"Could not load connection profiles. {exception.Message}", $"连接配置载入失败。{exception.Message}");
         }
         try
         {
@@ -104,7 +190,7 @@ public partial class MainWindow : Window
         }
         catch (Exception exception)
         {
-            StatusText.Text = $"历史记录载入失败。{exception.Message}";
+            StatusText.Text = T($"Could not load transaction history. {exception.Message}", $"历史记录载入失败。{exception.Message}");
         }
         finally
         {
@@ -130,11 +216,11 @@ public partial class MainWindow : Window
         PortInput.Text = profile.Port.ToString(CultureInfo.InvariantCulture);
         SerialInput.Text = profile.SerialPortName;
         BaudInput.Text = profile.BaudRate.ToString(CultureInfo.InvariantCulture);
-        ParityInput.SelectedItem = profile.Parity;
-        StopInput.SelectedItem = profile.StopBits;
+        ParityInput.SelectedValue = profile.Parity;
+        StopInput.SelectedValue = profile.StopBits;
         TimeoutInput.Text = profile.TimeoutMs.ToString(CultureInfo.InvariantCulture);
         UpdateButtons();
-        StatusText.Text = connections.GetValueOrDefault(name)?.IsConnected == true ? $"已连接 · {name}" : $"未连接 · {name}";
+        StatusText.Text = connections.GetValueOrDefault(name)?.IsConnected == true ? T($"Connected · {name}", $"已连接 · {name}") : T($"Disconnected · {name}", $"未连接 · {name}");
     }
 
     private void ProtocolChanged(object sender, SelectionChangedEventArgs args)
@@ -164,27 +250,27 @@ public partial class MainWindow : Window
     {
         string name = ProfileName;
         if (string.IsNullOrWhiteSpace(name))
-            throw new FormatException("请输入连接名称。");
+            throw new FormatException(T("Enter a connection name.", "请输入连接名称。"));
 
-        int timeout = ParseNumber(TimeoutInput.Text, 10, 60000, "响应超时");
+        int timeout = ParseNumber(TimeoutInput.Text, 10, 60000, T("Response timeout", "响应超时"));
         if (ProtocolInput.SelectedIndex == 1)
         {
             string port = SerialInput.Text.Trim();
             if (port.Length == 0)
-                throw new FormatException("请选择或输入串口。");
+                throw new FormatException(T("Select or enter a serial port.", "请选择或输入串口。"));
 
             return new ConnectionSettings(name, ProtocolKind.Rtu, SerialPortName: port,
-                BaudRate: ParseNumber(BaudInput.Text, 1, 2000000, "波特率"),
-                Parity: (SerialParity)(ParityInput.SelectedItem ?? SerialParity.Even),
-                StopBits: (SerialStopBits)(StopInput.SelectedItem ?? SerialStopBits.One), TimeoutMs: timeout);
+                BaudRate: ParseNumber(BaudInput.Text, 1, 2000000, T("Baud rate", "波特率")),
+                Parity: (SerialParity)(ParityInput.SelectedValue ?? SerialParity.Even),
+                StopBits: (SerialStopBits)(StopInput.SelectedValue ?? SerialStopBits.One), TimeoutMs: timeout);
         }
 
         string host = HostInput.Text.Trim();
         if (host.Length == 0)
-            throw new FormatException("请输入主机名或 IP 地址。");
+            throw new FormatException(T("Enter a hostname or IP address.", "请输入主机名或 IP 地址。"));
 
         return new ConnectionSettings(name, ProtocolKind.Tcp, Host: host,
-            Port: ParseNumber(PortInput.Text, 1, 65535, "端口"), TimeoutMs: timeout);
+            Port: ParseNumber(PortInput.Text, 1, 65535, T("Port", "端口")), TimeoutMs: timeout);
     }
 
     private async void ConnectClick(object sender, RoutedEventArgs args)
@@ -202,7 +288,7 @@ public partial class MainWindow : Window
                 ? new TcpModbusTransport(config) : new RtuModbusTransport(config);
             try
             {
-                StatusText.Text = $"正在连接 · {config.Name}";
+                StatusText.Text = T($"Connecting · {config.Name}", $"正在连接 · {config.Name}");
                 await transport.ConnectAsync(shutdown.Token);
                 connections.Add(config.Name, transport);
             }
@@ -213,7 +299,7 @@ public partial class MainWindow : Window
             }
 
             Remember(config);
-            StatusText.Text = $"已连接 · {config.Name}";
+            StatusText.Text = T($"Connected · {config.Name}", $"已连接 · {config.Name}");
             try
             {
                 Directory.CreateDirectory(DataDirectory);
@@ -223,12 +309,12 @@ public partial class MainWindow : Window
             }
             catch (Exception exception)
             {
-                StatusText.Text = $"已连接，配置保存失败。{exception.Message}";
+                StatusText.Text = T($"Connected, but the profile could not be saved. {exception.Message}", $"已连接，配置保存失败。{exception.Message}");
             }
         }
         catch (Exception exception)
         {
-            StatusText.Text = $"连接失败。{exception.Message}";
+            StatusText.Text = T($"Connection failed. {exception.Message}", $"连接失败。{exception.Message}");
             if (config is not null)
                 await PublishAsync(new TransactionRecord(Guid.NewGuid(), workflow.SessionId, workflow.CurrentBatch,
                     config, null, DateTimeOffset.UtcNow, new ExchangeResult(TransactionStatus.ConnectionFailed, [], [],
@@ -251,11 +337,11 @@ public partial class MainWindow : Window
             UpdateButtons();
             StopRuns();
             await transport.DisconnectAsync();
-            StatusText.Text = $"已断开 · {transport.Settings.Name}";
+            StatusText.Text = T($"Disconnected · {transport.Settings.Name}", $"已断开 · {transport.Settings.Name}");
         }
         catch (Exception exception)
         {
-            StatusText.Text = $"断开失败。{exception.Message}";
+            StatusText.Text = T($"Could not disconnect. {exception.Message}", $"断开失败。{exception.Message}");
         }
         finally
         {
@@ -286,8 +372,8 @@ public partial class MainWindow : Window
     private ModbusRequest BuildRequest()
     {
         FunctionCode code = (FunctionInput.SelectedItem as FunctionChoice)?.Function
-            ?? throw new FormatException("请选择功能码。");
-        byte unit = (byte)ParseNumber(UnitInput.Text, 0, 255, "Unit ID / 站号");
+            ?? throw new FormatException(T("Choose a function code.", "请选择功能码。"));
+        byte unit = (byte)ParseNumber(UnitInput.Text, 0, 255, T("Unit ID", "Unit ID / 站号"));
         ushort address = ModbusPoints.ParseAddress(AddressInput.Text);
         var request = ModbusCodec.IsRead(code)
             ? new ModbusRequest(unit, code, address, ModbusPoints.ParseAddress(QuantityInput.Text))
@@ -319,13 +405,13 @@ public partial class MainWindow : Window
             if (request.IsWrite && !ConfirmWrites([new WorkbenchStep(transport, request)], 1))
                 return;
 
-            StatusText.Text = $"正在等待应答 · {transport.Settings.Name}";
+            StatusText.Text = T($"Waiting for response · {transport.Settings.Name}", $"正在等待应答 · {transport.Settings.Name}");
             var record = await workflow.IssueAsync(transport, request, points.ToArray(), shutdown: shutdown.Token);
             await PublishAsync(record);
             StatusText.Text = record.Result.Detail is null
-                ? StatusName(record.Result.Status) : $"{StatusName(record.Result.Status)}。{record.Result.Detail}";
+                ? StatusName(record.Result.Status) : $"{StatusName(record.Result.Status)}{T(". ", "。")}{record.Result.Detail}";
             if (transport.Settings.Protocol == ProtocolKind.Tcp && !transport.IsConnected)
-                StatusText.Text += " 请重新连接。";
+                StatusText.Text += T(" Please reconnect.", " 请重新连接。");
         }
         catch (Exception exception)
         {
@@ -344,10 +430,10 @@ public partial class MainWindow : Window
         {
             string name = ProfileName;
             if (name.Length == 0)
-                throw new FormatException("请输入任务所属的连接名称。");
+                throw new FormatException(T("Enter a connection name for this task.", "请输入任务所属的连接名称。"));
             var request = BuildRequest();
             tasks.Add(new TaskItem(name, request));
-            StatusText.Text = $"已加入任务 · {name} / {request.Address}";
+            StatusText.Text = T($"Task queued · {name} / {request.Address}", $"已加入任务 · {name} / {request.Address}");
         }
         catch (Exception exception)
         {
@@ -366,7 +452,7 @@ public partial class MainWindow : Window
     private void StopTasksClick(object sender, RoutedEventArgs args)
     {
         StopRuns();
-        StatusText.Text = "已请求停止。已发送的事务会继续收取结果。";
+        StatusText.Text = T("Stop requested. Requests already sent will complete.", "已请求停止。已发送的事务会继续收取结果。");
     }
 
     private void StopRuns()
@@ -389,26 +475,26 @@ public partial class MainWindow : Window
             var steps = tasks.Where(task => task.Request.IsWrite == write).Select(task =>
             {
                 if (!connections.TryGetValue(task.Connection, out var transport) || !transport.IsConnected)
-                    throw new InvalidOperationException($"请先连接 {task.Connection}。");
+                    throw new InvalidOperationException(T($"Connect to {task.Connection} first.", $"请先连接 {task.Connection}。"));
                 ValidateProtocol(transport, task.Request);
                 return new WorkbenchStep(transport, task.Request);
             }).ToArray();
-            int rounds = ParseNumber(RoundsInput.Text, write ? 1 : 0, 65535, "轮数");
-            int interval = ParseNumber(IntervalInput.Text, 0, 600000, "间隔");
+            int rounds = ParseNumber(RoundsInput.Text, write ? 1 : 0, 65535, T("Rounds", "轮数"));
+            int interval = ParseNumber(IntervalInput.Text, 0, 600000, T("Interval", "间隔"));
             if (steps.Length == 0)
-                throw new InvalidOperationException("请先添加对应的读写任务。");
+                throw new InvalidOperationException(T("Add a corresponding read or write task first.", "请先添加对应的读写任务。"));
 
             if (write && !ConfirmWrites(steps, rounds))
                 return;
-            StatusText.Text = write ? "正在执行连写" : "正在执行读任务";
+            StatusText.Text = write ? T("Running write sequence", "正在执行连写") : T("Running read tasks", "正在执行读任务");
             var interruption = await workflow.RunAsync(steps, points.ToArray(), rounds, TimeSpan.FromMilliseconds(interval),
                 PublishAsync, stop.Token, shutdown.Token);
             if (stop.IsCancellationRequested)
-                StatusText.Text = "任务已停止";
+                StatusText.Text = T("Tasks stopped", "任务已停止");
             else if (interruption is not null)
-                StatusText.Text = $"TCP 连接已断开 · {interruption.Connection.Name}。任务已停止，请重新连接。{interruption.Result.Detail}";
+                StatusText.Text = T($"TCP connection lost · {interruption.Connection.Name}. Tasks stopped. Reconnect to continue. {interruption.Result.Detail}", $"TCP 连接已断开 · {interruption.Connection.Name}。任务已停止，请重新连接。{interruption.Result.Detail}");
             else
-                StatusText.Text = "任务执行完毕";
+                StatusText.Text = T("Tasks complete", "任务执行完毕");
         }
         catch (Exception exception)
         {
@@ -425,7 +511,7 @@ public partial class MainWindow : Window
     private static void ValidateProtocol(IModbusTransport transport, ModbusRequest request)
     {
         if (transport.Settings.Protocol == ProtocolKind.Rtu && request.UnitId is 0 or > 247)
-            throw new FormatException("RTU 单播站号须为 1–247。");
+            throw new FormatException(T("RTU unicast requires Unit ID 1–247.", "RTU 单播站号须为 1–247。"));
     }
 
     private bool ConfirmWrites(IReadOnlyList<WorkbenchStep> steps, int rounds)
@@ -435,9 +521,9 @@ public partial class MainWindow : Window
             var setup = step.Transport.Settings;
             string target = setup.Protocol == ProtocolKind.Tcp ? $"{setup.Host}:{setup.Port}" : setup.SerialPortName;
             var request = step.Request;
-            return $"{setup.Name} ({target})　站号 {request.UnitId}　0x{(byte)request.Function:X2}　地址 {request.Address}　值 {string.Join(", ", request.Values!)}";
+            return T($"{setup.Name} ({target}) · Unit ID {request.UnitId} · 0x{(byte)request.Function:X2} · Address {request.Address} · Values {string.Join(", ", request.Values!)}", $"{setup.Name} ({target})　站号 {request.UnitId}　0x{(byte)request.Function:X2}　地址 {request.Address}　值 {string.Join(", ", request.Values!)}");
         });
-        return MessageBox.Show(this, $"执行 {rounds} 轮\n{string.Join(Environment.NewLine, lines)}", "确认写入",
+        return MessageBox.Show(this, T($"Run {rounds} round(s)\n{string.Join(Environment.NewLine, lines)}", $"执行 {rounds} 轮\n{string.Join(Environment.NewLine, lines)}"), T("Confirm writes", "确认写入"),
             MessageBoxButton.OKCancel, MessageBoxImage.Question) == MessageBoxResult.OK;
     }
 
@@ -447,21 +533,21 @@ public partial class MainWindow : Window
         {
             string connection = ProfileName;
             if (connection.Length == 0)
-                throw new FormatException("请输入点位所属的连接名称。");
-            var area = (ModbusArea)(PointAreaInput.SelectedItem ?? ModbusArea.HoldingRegisters);
+                throw new FormatException(T("Enter a connection name for this point.", "请输入点位所属的连接名称。"));
+            var area = (ModbusArea)(PointAreaInput.SelectedValue ?? ModbusArea.HoldingRegisters);
             var type = (PointDataType)(PointTypeInput.SelectedItem ?? PointDataType.UInt16);
-            var order = WordOrderInput.SelectedItem is WordOrder selectedOrder ? selectedOrder : WordOrder.HighWordFirst;
+            var order = WordOrderInput.SelectedValue is WordOrder selectedOrder ? selectedOrder : WordOrder.HighWordFirst;
             bool bitArea = area is ModbusArea.Coils or ModbusArea.DiscreteInputs;
             if (bitArea != (type == PointDataType.Bit))
-                throw new FormatException("线圈与离散输入使用 Bit，寄存器使用整数或浮点类型。");
+                throw new FormatException(T("Coils and discrete inputs require Bit. Registers require an integer or floating-point type.", "线圈与离散输入使用 Bit，寄存器使用整数或浮点类型。"));
             ushort address = ModbusPoints.ParseAddress(PointAddressInput.Text);
             if (address + ModbusPoints.WordCount(type) > 65536)
-                throw new FormatException("点位范围超出线上地址上限。");
-            byte unit = (byte)ParseNumber(UnitInput.Text, 0, 255, "Unit ID / 站号");
+                throw new FormatException(T("The point exceeds the protocol address range.", "点位范围超出线上地址上限。"));
+            byte unit = (byte)ParseNumber(UnitInput.Text, 0, 255, T("Unit ID", "Unit ID / 站号"));
             string name = PointNameInput.Text.Trim();
             points.RemoveAll(point => StringComparer.OrdinalIgnoreCase.Equals(point.Connection, connection) &&
                 point.UnitId == unit && point.Area == area && point.Address == address);
-            points.Add(new MonitorPoint(connection, unit, area, address, name.Length == 0 ? $"地址 {address}" : name, type, order));
+            points.Add(new MonitorPoint(connection, unit, area, address, name, type, order));
             RefreshPoints();
         }
         catch (Exception exception)
@@ -504,7 +590,7 @@ public partial class MainWindow : Window
         }
         catch (Exception exception)
         {
-            StatusText.Text = $"事务已保留在当前会话，写入 SQLite 失败。{exception.Message}";
+            StatusText.Text = T($"Transaction retained in this session. Could not save it to SQLite. {exception.Message}", $"事务已保留在当前会话，写入 SQLite 失败。{exception.Message}");
         }
     }
 
@@ -541,20 +627,11 @@ public partial class MainWindow : Window
         string digits = hex ? trimmed[2..] : trimmed;
         if (!int.TryParse(digits, hex ? NumberStyles.AllowHexSpecifier : NumberStyles.None,
                 CultureInfo.InvariantCulture, out int value) || value < min || value > max)
-            throw new FormatException($"{name}须在 {min}–{max} 范围内。");
+            throw new FormatException(T($"{name} must be between {min} and {max}.", $"{name}须在 {min}–{max} 范围内。"));
         return value;
     }
 
-    private static string StatusName(TransactionStatus status) => status switch
-    {
-        TransactionStatus.Success => "成功",
-        TransactionStatus.Timeout => "超时",
-        TransactionStatus.DeviceException => "设备异常",
-        TransactionStatus.FrameError => "报文错误",
-        TransactionStatus.TransportError => "传输错误",
-        TransactionStatus.Cancelled => "取消",
-        _ => "连接失败"
-    };
+    private static string StatusName(TransactionStatus status) => StatusLabel(status);
 
     private sealed record FunctionChoice(FunctionCode? Function, string Title);
     private sealed record TaskItem(string Connection, ModbusRequest Request)
@@ -569,12 +646,12 @@ public partial class MainWindow : Window
         public string Connection => Point.Connection;
         public byte UnitId => Point.UnitId;
         public ushort Address => Point.Address;
-        public string Name => Point.Name;
+        public string Name => PointLabel(Point.Name, Point.Address, WorkbenchLanguage.Current.UseChinese);
         public string Type => Point.Type.ToString();
         public string Raw => Point.LastValue is { } value ? string.Join(" ", value.RawWords.Select(word => $"0x{word:X4}")) : "—";
         public string Value => Point.LastValue?.Value ?? "—";
         public string Updated => Point.Updated?.ToLocalTime().ToString("HH:mm:ss", CultureInfo.InvariantCulture) ?? "—";
-        public string Status => Point.Status is { } status ? StatusName(status) : "未读取";
+        public string Status => Point.Status is { } status ? StatusName(status) : T("Not read", "未读取");
     }
 
     private sealed record TransactionRow(TransactionRecord Record)

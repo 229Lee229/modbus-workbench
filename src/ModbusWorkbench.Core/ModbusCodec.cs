@@ -1,5 +1,7 @@
 using System.Buffers.Binary;
 
+using static ModbusWorkbench.Core.WorkbenchLanguage;
+
 namespace ModbusWorkbench.Core;
 
 public sealed class ModbusFrameException(string message) : Exception(message);
@@ -34,24 +36,24 @@ public static class ModbusCodec
         if (request.Quantity == 0 || request.Quantity > max ||
             (int)request.Address + request.Quantity > ushort.MaxValue + 1)
         {
-            throw new ArgumentOutOfRangeException(nameof(request), "数量超出功能码或地址范围允许的上限。");
+            throw new ArgumentOutOfRangeException(nameof(request), T("Quantity exceeds the function or address range limit.", "数量超出功能码或地址范围允许的上限。"));
         }
 
         if (request.IsWrite)
         {
             if (request.Values is not { } values || values.Length != request.Quantity)
             {
-                throw new ArgumentException("写入值数量与请求数量不一致。", nameof(request));
+                throw new ArgumentException(T("The number of write values does not match the request quantity.", "写入值数量与请求数量不一致。"), nameof(request));
             }
 
             if (IsCoil(request.Function) && values.Any(value => value > 1))
             {
-                throw new ArgumentException("线圈值须为 0 或 1。", nameof(request));
+                throw new ArgumentException(T("Coil values must be 0 or 1.", "线圈值须为 0 或 1。"), nameof(request));
             }
         }
         else if (request.Values is { Length: > 0 })
         {
-            throw new ArgumentException("读取请求不接受写入值。", nameof(request));
+            throw new ArgumentException(T("Read requests do not accept write values.", "读取请求不接受写入值。"), nameof(request));
         }
     }
 
@@ -107,7 +109,7 @@ public static class ModbusCodec
 
         if (pdu.IsEmpty || pdu[0] != (byte)request.Function)
         {
-            throw new ModbusFrameException("应答功能码与请求不符。");
+            throw new ModbusFrameException(T("The response function code does not match the request.", "应答功能码与请求不符。"));
         }
 
         if (request.IsWrite)
@@ -115,7 +117,7 @@ public static class ModbusCodec
             byte[] expected = EncodeRequestPdu(request);
             if (pdu.Length != 5 || !pdu.SequenceEqual(expected.AsSpan(0, 5)))
             {
-                throw new ModbusFrameException("写入应答的地址或回显值与请求不符。");
+                throw new ModbusFrameException(T("The write response address or echoed value does not match the request.", "写入应答的地址或回显值与请求不符。"));
             }
 
             return new ModbusResponse([]);
@@ -125,13 +127,13 @@ public static class ModbusCodec
         int count = bitData ? (request.Quantity + 7) / 8 : request.Quantity * 2;
         if (pdu.Length != 2 + count || pdu[1] != count)
         {
-            throw new ModbusFrameException("读取应答的字节数与请求数量不符。");
+            throw new ModbusFrameException(T("The read response byte count does not match the request quantity.", "读取应答的字节数与请求数量不符。"));
         }
 
         int finalBitCount = request.Quantity % 8;
         if (bitData && finalBitCount != 0 && (pdu[^1] >> finalBitCount) != 0)
         {
-            throw new ModbusFrameException("线圈应答的填充位须为 0。");
+            throw new ModbusFrameException(T("Coil response padding bits must be zero.", "线圈应答的填充位须为 0。"));
         }
 
         var values = new ushort[request.Quantity];
@@ -160,14 +162,14 @@ public static class ModbusCodec
     {
         if (frame.Length is < 8 or > 260)
         {
-            throw new ModbusFrameException("TCP ADU 长度超出允许范围。");
+            throw new ModbusFrameException(T("The TCP ADU length is outside the allowed range.", "TCP ADU 长度超出允许范围。"));
         }
 
         ushort protocol = ReadWord(frame[2..]);
         ushort length = ReadWord(frame[4..]);
         if (protocol != 0 || frame.Length != length + 6)
         {
-            throw new ModbusFrameException("MBAP 协议号或长度不正确。");
+            throw new ModbusFrameException(T("The MBAP protocol identifier or length is invalid.", "MBAP 协议号或长度不正确。"));
         }
 
         return new TcpFrame(ReadWord(frame), protocol, length, frame[6], frame[7..].ToArray());
@@ -187,13 +189,13 @@ public static class ModbusCodec
     {
         if (frame.Length is < 4 or > 256)
         {
-            throw new ModbusFrameException("RTU ADU 长度超出允许范围。");
+            throw new ModbusFrameException(T("The RTU ADU length is outside the allowed range.", "RTU ADU 长度超出允许范围。"));
         }
 
         ushort crc = BinaryPrimitives.ReadUInt16LittleEndian(frame[^2..]);
         if (ComputeCrc(frame[..^2]) != crc)
         {
-            throw new ModbusFrameException("RTU CRC 校验失败。");
+            throw new ModbusFrameException(T("The RTU CRC check failed.", "RTU CRC 校验失败。"));
         }
 
         return new RtuFrame(frame[0], frame[1..^2].ToArray(), crc);

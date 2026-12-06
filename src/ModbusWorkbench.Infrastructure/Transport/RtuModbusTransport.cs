@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using ModbusWorkbench.Core;
 
+using static ModbusWorkbench.Core.WorkbenchLanguage;
+
 namespace ModbusWorkbench.Infrastructure.Transport;
 
 public sealed class RtuModbusTransport(
@@ -37,7 +39,7 @@ public sealed class RtuModbusTransport(
             await CloseAsync().ConfigureAwait(false);
             if (Settings.DataBits != 8 || Settings.BaudRate <= 0 || Settings.TimeoutMs <= 0)
             {
-                throw new ArgumentException("RTU 使用 8 位数据。波特率和超时须为正数。");
+                throw new ArgumentException(T("RTU uses 8 data bits. Baud rate and timeout must be positive.", "RTU 使用 8 位数据。波特率和超时须为正数。"));
             }
 
             var opening = makeChannel(Settings);
@@ -67,7 +69,7 @@ public sealed class RtuModbusTransport(
         byte[] pdu = ModbusCodec.EncodeRequestPdu(request);
         if (request.UnitId is 0 or > 247)
         {
-            throw new ArgumentOutOfRangeException(nameof(request), "RTU 单播站号须为 1–247。");
+            throw new ArgumentOutOfRangeException(nameof(request), T("RTU unicast requires Unit ID 1–247.", "RTU 单播站号须为 1–247。"));
         }
 
         await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -76,7 +78,7 @@ public sealed class RtuModbusTransport(
             ObjectDisposedException.ThrowIf(disposed, this);
             if (channel?.IsOpen != true)
             {
-                return new ExchangeResult(TransactionStatus.TransportError, [], [], TimeSpan.Zero, Detail: "串口尚未打开。");
+                return new ExchangeResult(TransactionStatus.TransportError, [], [], TimeSpan.Zero, Detail: T("The serial port is not open.", "串口尚未打开。"));
             }
 
             byte[] tx = ModbusCodec.EncodeRtuFrame(request.UnitId, pdu);
@@ -121,14 +123,14 @@ public sealed class RtuModbusTransport(
 
                 if (targetLength is < 5 or > 256)
                 {
-                    throw new ModbusFrameException("RTU 应答功能码或报文长度不正确。");
+                    throw new ModbusFrameException(T("The RTU response function code or frame length is invalid.", "RTU 应答功能码或报文长度不正确。"));
                 }
 
                 await ReadBytes(channel, received, targetLength, deadline.Token).ConfigureAwait(false);
                 RtuFrame frame = ModbusCodec.DecodeRtuFrame(received.ToArray());
                 if (frame.UnitId != request.UnitId)
                 {
-                    throw new ModbusFrameException("RTU 应答站号与请求不符。");
+                    throw new ModbusFrameException(T("The RTU response Unit ID does not match the request.", "RTU 应答站号与请求不符。"));
                 }
 
                 ModbusResponse response = ModbusCodec.DecodeResponse(request, frame.Pdu);
@@ -138,8 +140,8 @@ public sealed class RtuModbusTransport(
             {
                 needsRecovery |= start != 0;
                 return cancellationToken.IsCancellationRequested
-                    ? Result(TransactionStatus.Cancelled, detail: "事务已取消。")
-                    : Result(TransactionStatus.Timeout, detail: request.IsWrite ? "等待应答超时，写入执行结果未知。" : "等待应答超时。");
+                    ? Result(TransactionStatus.Cancelled, detail: T("The transaction was cancelled.", "事务已取消。"))
+                    : Result(TransactionStatus.Timeout, detail: request.IsWrite ? T("Response timed out. The write outcome is unknown.", "等待应答超时，写入执行结果未知。") : T("Response timed out.", "等待应答超时。"));
             }
             catch (ModbusFrameException exception)
             {
@@ -196,7 +198,7 @@ public sealed class RtuModbusTransport(
             int count = await active.ReadAsync(buffer.AsMemory(offset), cancellationToken).ConfigureAwait(false);
             if (count <= 0)
             {
-                throw new IOException("串口已关闭。");
+                throw new IOException(T("The serial port was closed.", "串口已关闭。"));
             }
 
             for (int index = 0; index < count; index++)

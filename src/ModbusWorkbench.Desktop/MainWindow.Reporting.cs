@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using Microsoft.Win32;
 using ModbusWorkbench.Core;
 using ModbusWorkbench.Infrastructure.Reporting;
+using static ModbusWorkbench.Core.WorkbenchLanguage;
 
 namespace ModbusWorkbench.Desktop;
 
@@ -16,20 +17,27 @@ public partial class MainWindow
 
     private void InitializeFilters()
     {
-        FunctionFilterInput.ItemsSource = new[] { new FunctionChoice(null, "全部功能码") }.Concat(Functions).ToArray();
-        FunctionFilterInput.SelectedIndex = 0;
-        ResultFilterInput.ItemsSource = new[] { new ResultChoice(null, "全部结果") }
-            .Concat(Enum.GetValues<TransactionStatus>().Select(status => new ResultChoice(status, StatusName(status)))).ToArray();
-        ResultFilterInput.SelectedIndex = 0;
+        RefreshFilterChoices();
         KindFilterInput.SelectedIndex = 0;
         ScopeInput.SelectedIndex = 0;
         activeFilter = new TransactionFilter(SessionId: workflow.SessionId, BatchNumber: workflow.CurrentBatch);
     }
 
+    private void RefreshFilterChoices()
+    {
+        int function = FunctionFilterInput.SelectedIndex;
+        int result = ResultFilterInput.SelectedIndex;
+        FunctionFilterInput.ItemsSource = new[] { new FunctionChoice(null, T("All functions", "全部功能码")) }.Concat(Functions).ToArray();
+        ResultFilterInput.ItemsSource = new[] { new ResultChoice(null, T("All results", "全部结果")) }
+            .Concat(Enum.GetValues<TransactionStatus>().Select(status => new ResultChoice(status, StatusName(status)))).ToArray();
+        FunctionFilterInput.SelectedIndex = Math.Max(function, 0);
+        ResultFilterInput.SelectedIndex = Math.Max(result, 0);
+    }
+
     private TransactionFilter ReadFilter(bool failuresOnly)
     {
         byte? unit = string.IsNullOrWhiteSpace(UnitFilterInput.Text) ? null :
-            (byte)ParseNumber(UnitFilterInput.Text, 0, 255, "筛选站号");
+            (byte)ParseNumber(UnitFilterInput.Text, 0, 255, T("Unit ID filter", "筛选站号"));
         string target = ConnectionFilterInput.Text.Trim();
         FunctionCode? function = (FunctionFilterInput.SelectedItem as FunctionChoice)?.Function;
         TransactionStatus? status = (ResultFilterInput.SelectedItem as ResultChoice)?.Status;
@@ -38,7 +46,7 @@ public partial class MainWindow
             1 => new TransactionFilter(SessionId: workflow.SessionId),
             2 when HistoryInput.SelectedItem is HistoryRow history =>
                 new TransactionFilter(SessionId: history.Session, BatchNumber: history.Batch),
-            2 => throw new FormatException("请选择历史批次。"),
+            2 => throw new FormatException(T("Select a past batch.", "请选择历史批次。")),
             3 => new TransactionFilter(From: ParseDate(FromInput.Text), To: ParseDate(ToInput.Text)),
             _ => new TransactionFilter(SessionId: workflow.SessionId, BatchNumber: workflow.CurrentBatch)
         };
@@ -61,7 +69,7 @@ public partial class MainWindow
             return null;
         if (DateTimeOffset.TryParse(text, CultureInfo.CurrentCulture, DateTimeStyles.AssumeLocal, out var parsed))
             return parsed;
-        throw new FormatException("请输入有效的本地日期和时间，如 2026-12-05 08:00。");
+        throw new FormatException(T("Enter a valid local date and time, such as 2026-12-05 08:00.", "请输入有效的本地日期和时间，如 2026-12-05 08:00。"));
     }
 
     private void FilterChanged(object sender, SelectionChangedEventArgs args)
@@ -100,7 +108,7 @@ public partial class MainWindow
         selectingFilter = false;
         RefreshHistory();
         SetFilter();
-        StatusText.Text = $"已开启第 {currentBatch} 批统计。";
+        StatusText.Text = T($"Started batch {currentBatch}.", $"已开启第 {currentBatch} 批统计。");
     }
 
     private void RefreshHistory(bool selectFirstWhenMissing = true)
@@ -131,10 +139,10 @@ public partial class MainWindow
         ClearTransactionsButton.IsEnabled = !loadingHistory && !clearingTransactions && rows.Length > 0;
 
         var statistics = TransactionStatistics.Calculate(matched);
-        string scope = activeFilter.BatchNumber is int batch ? $"批次 {batch}" : "当前筛选";
-        CountersText.Text = $"{scope}　已完成 {statistics.Completed}　成功 {statistics.Successes}　失败 {statistics.Failures}　失败率 {statistics.FailureRate:P1}　连接失败 {statistics.ConnectionFailures}　取消 {statistics.Cancelled}";
+        string scope = activeFilter.BatchNumber is int batch ? T($"Batch {batch}", $"批次 {batch}") : T("Current filter", "当前筛选");
+        CountersText.Text = T($"{scope}   Completed {statistics.Completed}   Successful {statistics.Successes}   Failed {statistics.Failures}   Failure rate {statistics.FailureRate:P1}   Connection failures {statistics.ConnectionFailures}   Cancelled {statistics.Cancelled}", $"{scope}　已完成 {statistics.Completed}　成功 {statistics.Successes}　失败 {statistics.Failures}　失败率 {statistics.FailureRate:P1}　连接失败 {statistics.ConnectionFailures}　取消 {statistics.Cancelled}");
         var latency = statistics.Latency;
-        LatencyText.Text = $"成功响应（ms）　样本 {latency.Count}　最短 {Time(latency.MinMs)}　平均 {Time(latency.MeanMs)}　中位 {Time(latency.MedianMs)}　P95 {Time(latency.P95Ms)}　最长 {Time(latency.MaxMs)}";
+        LatencyText.Text = T($"Successful responses (ms)   Samples {latency.Count}   Min {Time(latency.MinMs)}   Mean {Time(latency.MeanMs)}   Median {Time(latency.MedianMs)}   P95 {Time(latency.P95Ms)}   Max {Time(latency.MaxMs)}", $"成功响应（ms）　样本 {latency.Count}　最短 {Time(latency.MinMs)}　平均 {Time(latency.MeanMs)}　中位 {Time(latency.MedianMs)}　P95 {Time(latency.P95Ms)}　最长 {Time(latency.MaxMs)}");
 
         static string Time(double? value) => value?.ToString("0.00", CultureInfo.InvariantCulture) ?? "—";
     }
@@ -152,18 +160,18 @@ public partial class MainWindow
         ClearTransactionsButton.IsEnabled = false;
         try
         {
-            if (MessageBox.Show(this, $"确定删除点击时显示的 {ids.Count} 笔记录？本机保存的对应历史记录也会删除。",
-                    "清除事务记录", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
+            if (MessageBox.Show(this, T($"Delete the {ids.Count} transactions currently displayed? Their locally saved history will also be deleted.", $"确定删除点击时显示的 {ids.Count} 笔记录？本机保存的对应历史记录也会删除。"),
+                    T("Clear Transaction History", "清除事务记录"), MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
                 return;
 
             await QueueJournalWrite(() => store.DeleteTransactions(ids));
             journal.RemoveAll(record => ids.Contains(record.Id));
             RefreshHistory(selectFirstWhenMissing: ScopeInput.SelectedIndex != 2);
-            StatusText.Text = $"已清除 {ids.Count} 笔事务记录。";
+            StatusText.Text = T($"Cleared {ids.Count} transactions.", $"已清除 {ids.Count} 笔事务记录。");
         }
         catch (Exception exception)
         {
-            StatusText.Text = $"清除记录失败。{exception.Message}";
+            StatusText.Text = T($"Could not clear transaction history. {exception.Message}", $"清除记录失败。{exception.Message}");
         }
         finally
         {
@@ -176,12 +184,14 @@ public partial class MainWindow
     {
         if (exporting || loadingHistory)
         {
-            StatusText.Text = "请等待当前导出或历史载入完成。";
+            StatusText.Text = T("Wait for the current export or history load to finish.", "请等待当前导出或历史载入完成。");
             return;
         }
         try
         {
             exporting = true;
+            bool chinese = WorkbenchLanguage.Current.UseChinese;
+            string ExportText(string english, string translated) => WorkbenchLanguage.Select(chinese, english, translated);
             ReportOptions options = 0;
             if (ExportSummary.IsChecked == true) options |= ReportOptions.Summary;
             if (ExportLatency.IsChecked == true) options |= ReportOptions.Latency;
@@ -193,15 +203,15 @@ public partial class MainWindow
             var inputs = journal.ToArray();
             TransactionFilter filter = activeFilter;
             var snapshot = await Task.Run(() => ReportSnapshot.Create(inputs, filter));
-            var preview = await Task.Run(() => ExcelReportWriter.Preview(snapshot, options));
-            string sheets = string.Join(Environment.NewLine, preview.Select(sheet => $"{sheet.Name}　{sheet.DataRows} 行"));
-            if (MessageBox.Show(this, $"匹配事务 {snapshot.Transactions.Count} 笔\n\n{sheets}",
-                "导出预览", MessageBoxButton.OKCancel, MessageBoxImage.Information) != MessageBoxResult.OK)
+            var preview = await Task.Run(() => ExcelReportWriter.Preview(snapshot, options, chinese));
+            string sheets = string.Join(Environment.NewLine, preview.Select(sheet => ExportText($"{sheet.Name}  {sheet.DataRows} rows", $"{sheet.Name}　{sheet.DataRows} 行")));
+            if (MessageBox.Show(this, ExportText($"Matching transactions: {snapshot.Transactions.Count}\n\n{sheets}", $"匹配事务 {snapshot.Transactions.Count} 笔\n\n{sheets}"),
+                ExportText("Export Preview", "导出预览"), MessageBoxButton.OKCancel, MessageBoxImage.Information) != MessageBoxResult.OK)
                 return;
 
             var dialog = new SaveFileDialog
             {
-                Filter = "Excel 工作簿 (*.xlsx)|*.xlsx",
+                Filter = ExportText("Excel workbook (*.xlsx)|*.xlsx", "Excel 工作簿 (*.xlsx)|*.xlsx"),
                 DefaultExt = ".xlsx",
                 AddExtension = true,
                 FileName = $"Modbus-{DateTime.Now:yyyyMMdd-HHmmss}.xlsx"
@@ -210,12 +220,12 @@ public partial class MainWindow
                 return;
 
             string path = dialog.FileName;
-            await Task.Run(() => ExcelReportWriter.Write(path, snapshot, options));
-            StatusText.Text = $"已导出 · {path}";
+            await Task.Run(() => ExcelReportWriter.Write(path, snapshot, options, chinese: chinese));
+            StatusText.Text = T($"Exported · {path}", $"已导出 · {path}");
         }
         catch (Exception exception)
         {
-            StatusText.Text = $"报告导出失败。{exception.Message}";
+            StatusText.Text = T($"Could not export the report. {exception.Message}", $"报告导出失败。{exception.Message}");
         }
         finally
         {

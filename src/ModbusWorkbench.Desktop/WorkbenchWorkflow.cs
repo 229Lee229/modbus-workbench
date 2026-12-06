@@ -2,6 +2,8 @@ using System.Runtime.CompilerServices;
 using ModbusWorkbench.Core;
 using ModbusWorkbench.Infrastructure.Transport;
 
+using static ModbusWorkbench.Core.WorkbenchLanguage;
+
 namespace ModbusWorkbench.Desktop;
 
 internal sealed class WorkbenchWorkflow
@@ -41,9 +43,9 @@ internal sealed class WorkbenchWorkflow
         CancellationToken stopScheduling, CancellationToken shutdown = default)
     {
         if (steps.Count == 0)
-            throw new ArgumentException("请先添加读写任务。", nameof(steps));
+            throw new ArgumentException(T("Add a read or write task first.", "请先添加读写任务。"), nameof(steps));
         if (rounds < 0 || (rounds == 0 && steps.Any(step => step.Request.IsWrite)))
-            throw new ArgumentOutOfRangeException(nameof(rounds), "无限轮询仅可用于读任务。");
+            throw new ArgumentOutOfRangeException(nameof(rounds), T("Continuous polling is only available for read tasks.", "无限轮询仅可用于读任务。"));
         if (interval < TimeSpan.Zero)
             throw new ArgumentOutOfRangeException(nameof(interval));
 
@@ -111,7 +113,7 @@ internal sealed class MonitorPoint(string connection, byte unitId, ModbusArea ar
         var parsed = values.Select((value, offset) =>
         {
             ushort address = (ushort)(request.Address + offset);
-            return new PointValueSnapshot(address, $"地址 {address}", kind.ToString(),
+            return new PointValueSnapshot(address, string.Empty, kind.ToString(),
                 ModbusPoints.FormatValue(ModbusPoints.Decode(kind, WordOrder.HighWordFirst, new ushort[] { value })), [value]);
         }).ToList();
         foreach (var point in relevant)
