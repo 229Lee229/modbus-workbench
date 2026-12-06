@@ -43,6 +43,7 @@ public partial class MainWindow : Window
     private bool changingConnection;
     private bool sending;
     private bool closing;
+    private Task journalWriteTail = Task.CompletedTask;
 
     private string ProfileName => ConnectionNameInput.Text.Trim();
     private string ProfilesPath => Path.Combine(DataDirectory, "connections.json");
@@ -100,7 +101,6 @@ public partial class MainWindow : Window
             var current = journal.Select(record => record.Id).ToHashSet();
             journal.AddRange(stored.Where(record => !current.Contains(record.Id)));
             RefreshHistory();
-            RefreshView();
         }
         catch (Exception exception)
         {
@@ -109,6 +109,7 @@ public partial class MainWindow : Window
         finally
         {
             loadingHistory = false;
+            RefreshView();
         }
     }
 
@@ -480,8 +481,17 @@ public partial class MainWindow : Window
 
     private void RefreshPoints() => PointGrid.ItemsSource = points.Select(point => new PointRow(point)).ToArray();
 
+    private Task QueueJournalWrite(Action operation)
+    {
+        // Queue on the UI thread so a clear runs after writes for records already shown.
+        journalWriteTail = journalWriteTail.ContinueWith(_ => operation(),
+            CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
+        return journalWriteTail;
+    }
+
     private async Task PublishAsync(TransactionRecord record)
     {
+        Task persistence = QueueJournalWrite(() => store.Append(record));
         journal.Add(record);
         if (record.BatchNumber != workflow.CurrentBatch)
             RefreshHistory();
@@ -490,7 +500,7 @@ public partial class MainWindow : Window
         UpdateButtons();
         try
         {
-            await Task.Run(() => store.Append(record));
+            await persistence;
         }
         catch (Exception exception)
         {

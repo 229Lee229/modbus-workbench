@@ -213,22 +213,31 @@
                     </TabItem>
                 </TabControl>
 
-                <DataGrid x:Name="Transactions" Grid.Row="2" AutoGenerateColumns="False" IsReadOnly="True"
-                          CanUserAddRows="False" SelectionMode="Single" SelectionChanged="TransactionChanged"
-                          Background="White" BorderBrush="#D4DEEA" AlternatingRowBackground="#F7F9FC" >
-                    <DataGrid.Columns>
-                        <DataGridTextColumn Header="发送时间" Binding="{Binding Time}" Width="105"/>
-                        <DataGridTextColumn Header="批次" Binding="{Binding Record.BatchNumber}" Width="48"/>
-                        <DataGridTextColumn Header="连接" Binding="{Binding Record.Connection.Name}" Width="96"/>
-                        <DataGridTextColumn Header="Unit ID" Binding="{Binding Unit}" Width="66"/>
-                        <DataGridTextColumn Header="功能码" Binding="{Binding Function}" Width="72"/>
-                        <DataGridTextColumn Header="起始地址" Binding="{Binding Address}" Width="87"/>
-                        <DataGridTextColumn Header="数量" Binding="{Binding Quantity}" Width="60"/>
-                        <DataGridTextColumn Header="耗时 ms" Binding="{Binding Elapsed}" Width="88"/>
-                        <DataGridTextColumn Header="轮次" Binding="{Binding Record.Round}" Width="50"/>
-                        <DataGridTextColumn Header="结果" Binding="{Binding Status}" Width="*"/>
-                    </DataGrid.Columns>
-                </DataGrid>
+                <Grid Grid.Row="2">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+                    <Button x:Name="ClearTransactionsButton" Content="清除记录" HorizontalAlignment="Right"
+                            Margin="0,0,0,6" IsEnabled="False" Click="ClearTransactionsClick"
+                            ToolTip="清除事务列表中当前显示的记录" />
+                    <DataGrid x:Name="Transactions" Grid.Row="1" AutoGenerateColumns="False" IsReadOnly="True"
+                              CanUserAddRows="False" SelectionMode="Single" SelectionChanged="TransactionChanged"
+                              Background="White" BorderBrush="#D4DEEA" AlternatingRowBackground="#F7F9FC" >
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="发送时间" Binding="{Binding Time}" Width="105"/>
+                            <DataGridTextColumn Header="批次" Binding="{Binding Record.BatchNumber}" Width="48"/>
+                            <DataGridTextColumn Header="连接" Binding="{Binding Record.Connection.Name}" Width="96"/>
+                            <DataGridTextColumn Header="Unit ID" Binding="{Binding Unit}" Width="66"/>
+                            <DataGridTextColumn Header="功能码" Binding="{Binding Function}" Width="72"/>
+                            <DataGridTextColumn Header="起始地址" Binding="{Binding Address}" Width="87"/>
+                            <DataGridTextColumn Header="数量" Binding="{Binding Quantity}" Width="60"/>
+                            <DataGridTextColumn Header="耗时 ms" Binding="{Binding Elapsed}" Width="88"/>
+                            <DataGridTextColumn Header="轮次" Binding="{Binding Record.Round}" Width="50"/>
+                            <DataGridTextColumn Header="结果" Binding="{Binding Status}" Width="*"/>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </Grid>
                 <TabControl Grid.Row="4" BorderBrush="#D4DEEA" Background="White">
                     <TabItem Header="报文解析">
                         <TreeView x:Name="PacketTree" BorderThickness="0" Padding="6">

@@ -41,6 +41,25 @@ public sealed class SqliteTransactionStore
         command.ExecuteNonQuery();
     }
 
+    public void DeleteTransactions(IReadOnlyCollection<Guid> ids)
+    {
+        if (ids.Count == 0)
+            return;
+
+        using var connection = OpenConnection();
+        using var transaction = connection.BeginTransaction();
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "DELETE FROM transactions WHERE transaction_id = $id;";
+        var idParameter = command.Parameters.Add("$id", SqliteType.Text);
+        foreach (Guid id in ids)
+        {
+            idParameter.Value = FormatGuid(id);
+            command.ExecuteNonQuery();
+        }
+        transaction.Commit();
+    }
+
     public IReadOnlyList<TransactionRecord> Load(TransactionFilter filter)
     {
         filter.Validate();

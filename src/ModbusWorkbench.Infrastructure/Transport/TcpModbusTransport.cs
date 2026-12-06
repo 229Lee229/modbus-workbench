@@ -69,6 +69,7 @@ public sealed class TcpModbusTransport(ConnectionSettings settings) : IModbusTra
             byte[] receiveBuffer = new byte[MaxAduSize];
             int received = 0;
             bool sendStarted = false;
+            bool sendCompleted = false;
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             deadline.CancelAfter(Settings.TimeoutMs);
             long start = Stopwatch.GetTimestamp();
@@ -78,6 +79,7 @@ public sealed class TcpModbusTransport(ConnectionSettings settings) : IModbusTra
                 deadline.Token.ThrowIfCancellationRequested();
                 sendStarted = true;
                 await stream.WriteAsync(tx, deadline.Token).ConfigureAwait(false);
+                sendCompleted = true;
                 while (true)
                 {
                     received = 0;
@@ -106,11 +108,18 @@ public sealed class TcpModbusTransport(ConnectionSettings settings) : IModbusTra
             }
             catch (OperationCanceledException)
             {
-                // A cancelled read may have consumed a partial ADU. Reconnect to start on a clean byte stream.
-                Close();
-                return cancellationToken.IsCancellationRequested
+                bool cancelled = cancellationToken.IsCancellationRequested;
+                // At an ADU boundary, a late reply can be drained and ignored by transaction ID.
+                bool keepConnection = !cancelled && !request.IsWrite && sendCompleted
+                    && received == 0 && connection.Connected;
+                if (!keepConnection)
+                {
+                    Close();
+                }
+
+                return cancelled
                     ? Result(TransactionStatus.Cancelled, detail: "事务已取消。")
-                    : Result(TransactionStatus.Timeout, detail: "等待应答超时。");
+                    : Result(TransactionStatus.Timeout, detail: keepConnection ? "等待应答超时，连接保持。" : "等待应答超时。");
             }
             catch (ModbusFrameException exception)
             {

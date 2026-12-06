@@ -12,6 +12,7 @@ public partial class MainWindow
     private TransactionFilter activeFilter = new();
     private bool selectingFilter;
     private bool exporting;
+    private bool clearingTransactions;
 
     private void InitializeFilters()
     {
@@ -102,7 +103,7 @@ public partial class MainWindow
         StatusText.Text = $"已开启第 {currentBatch} 批统计。";
     }
 
-    private void RefreshHistory()
+    private void RefreshHistory(bool selectFirstWhenMissing = true)
     {
         var old = HistoryInput.SelectedItem as HistoryRow;
         var choices = journal.GroupBy(record => (record.SessionId, record.BatchNumber))
@@ -113,7 +114,7 @@ public partial class MainWindow
         selectingFilter = true;
         HistoryInput.ItemsSource = choices;
         HistoryInput.SelectedItem = choices.FirstOrDefault(row => old is not null && row.Session == old.Session && row.Batch == old.Batch)
-            ?? choices.FirstOrDefault();
+            ?? (selectFirstWhenMissing ? choices.FirstOrDefault() : null);
         selectingFilter = false;
     }
 
@@ -127,6 +128,7 @@ public partial class MainWindow
         Transactions.ItemsSource = rows;
         Transactions.SelectedItem = rows.FirstOrDefault(row => row.Record.Id == selectedId)
             ?? rows.FirstOrDefault(row => row.Record.Id == selected);
+        ClearTransactionsButton.IsEnabled = !loadingHistory && !clearingTransactions && rows.Length > 0;
 
         var statistics = TransactionStatistics.Calculate(matched);
         string scope = activeFilter.BatchNumber is int batch ? $"批次 {batch}" : "当前筛选";
@@ -135,6 +137,39 @@ public partial class MainWindow
         LatencyText.Text = $"成功响应（ms）　样本 {latency.Count}　最短 {Time(latency.MinMs)}　平均 {Time(latency.MeanMs)}　中位 {Time(latency.MedianMs)}　P95 {Time(latency.P95Ms)}　最长 {Time(latency.MaxMs)}";
 
         static string Time(double? value) => value?.ToString("0.00", CultureInfo.InvariantCulture) ?? "—";
+    }
+
+    private async void ClearTransactionsClick(object sender, RoutedEventArgs args)
+    {
+        if (loadingHistory || clearingTransactions || closing)
+            return;
+
+        var ids = Transactions.Items.OfType<TransactionRow>().Select(row => row.Record.Id).ToHashSet();
+        if (ids.Count == 0)
+            return;
+
+        clearingTransactions = true;
+        ClearTransactionsButton.IsEnabled = false;
+        try
+        {
+            if (MessageBox.Show(this, $"确定删除点击时显示的 {ids.Count} 笔记录？本机保存的对应历史记录也会删除。",
+                    "清除事务记录", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
+                return;
+
+            await QueueJournalWrite(() => store.DeleteTransactions(ids));
+            journal.RemoveAll(record => ids.Contains(record.Id));
+            RefreshHistory(selectFirstWhenMissing: ScopeInput.SelectedIndex != 2);
+            StatusText.Text = $"已清除 {ids.Count} 笔事务记录。";
+        }
+        catch (Exception exception)
+        {
+            StatusText.Text = $"清除记录失败。{exception.Message}";
+        }
+        finally
+        {
+            clearingTransactions = false;
+            RefreshView();
+        }
     }
 
     private async void ExportClick(object sender, RoutedEventArgs args)
