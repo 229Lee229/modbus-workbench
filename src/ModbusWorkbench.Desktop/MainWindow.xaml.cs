@@ -31,6 +31,7 @@ public partial class MainWindow : Window
     private readonly WorkbenchWorkflow workflow = new();
     private readonly SqliteTransactionStore store = new(Path.Combine(DataDirectory, "transactions.sqlite3"));
     private readonly Dictionary<string, ConnectionSettings> profiles = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, ConnectionSettings> savedProfiles = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, IModbusTransport> connections = new(StringComparer.OrdinalIgnoreCase);
     private readonly ObservableCollection<string> profileNames = [];
     private readonly ObservableCollection<TaskItem> tasks = [];
@@ -165,6 +166,7 @@ public partial class MainWindow : Window
     {
         Loaded -= LoadData;
         loadingHistory = true;
+        UpdateButtons();
         try
         {
             string path = ProfilesPath;
@@ -172,7 +174,10 @@ public partial class MainWindow : Window
                 ? JsonSerializer.Deserialize<ConnectionSettings[]>(File.ReadAllText(path)) ?? []
                 : []);
             foreach (var setting in saved)
+            {
+                savedProfiles[setting.Name] = setting;
                 Remember(setting);
+            }
             if (profiles.Count > 0)
                 ConnectionNameInput.SelectedIndex = 0;
             RefreshPorts();
@@ -195,6 +200,7 @@ public partial class MainWindow : Window
         finally
         {
             loadingHistory = false;
+            UpdateButtons();
             RefreshView();
         }
     }
@@ -211,6 +217,13 @@ public partial class MainWindow : Window
         if (!initialized || ConnectionNameInput.SelectedItem is not string name || !profiles.TryGetValue(name, out var profile))
             return;
 
+        ApplyConnectionSettings(profile);
+        UpdateButtons();
+        StatusText.Text = connections.GetValueOrDefault(name)?.IsConnected == true ? T($"Connected · {name}", $"已连接 · {name}") : T($"Disconnected · {name}", $"未连接 · {name}");
+    }
+
+    private void ApplyConnectionSettings(ConnectionSettings profile)
+    {
         ProtocolInput.SelectedIndex = profile.Protocol == ProtocolKind.Tcp ? 0 : 1;
         HostInput.Text = profile.Host;
         PortInput.Text = profile.Port.ToString(CultureInfo.InvariantCulture);
@@ -219,8 +232,6 @@ public partial class MainWindow : Window
         ParityInput.SelectedValue = profile.Parity;
         StopInput.SelectedValue = profile.StopBits;
         TimeoutInput.Text = profile.TimeoutMs.ToString(CultureInfo.InvariantCulture);
-        UpdateButtons();
-        StatusText.Text = connections.GetValueOrDefault(name)?.IsConnected == true ? T($"Connected · {name}", $"已连接 · {name}") : T($"Disconnected · {name}", $"未连接 · {name}");
     }
 
     private void ProtocolChanged(object sender, SelectionChangedEventArgs args)
@@ -304,7 +315,8 @@ public partial class MainWindow : Window
             {
                 Directory.CreateDirectory(DataDirectory);
                 string path = ProfilesPath;
-                var snapshot = profiles.Values.ToArray();
+                savedProfiles[config.Name] = config;
+                var snapshot = savedProfiles.Values.ToArray();
                 await Task.Run(() => File.WriteAllText(path, JsonSerializer.Serialize(snapshot)));
             }
             catch (Exception exception)
@@ -358,6 +370,8 @@ public partial class MainWindow : Window
         ConnectButton.IsEnabled = !changingConnection && !connected;
         DisconnectButton.IsEnabled = !changingConnection && connected;
         SendButton.IsEnabled = !changingConnection && !sending && connected;
+        OpenProjectButton.IsEnabled = CanOpenProject;
+        SaveProjectButton.IsEnabled = CanSaveProject;
     }
 
     private void FunctionChanged(object sender, SelectionChangedEventArgs args)
@@ -432,6 +446,7 @@ public partial class MainWindow : Window
             if (name.Length == 0)
                 throw new FormatException(T("Enter a connection name for this task.", "请输入任务所属的连接名称。"));
             var request = BuildRequest();
+            RememberDraftConnection();
             tasks.Add(new TaskItem(name, request));
             StatusText.Text = T($"Task queued · {name} / {request.Address}", $"已加入任务 · {name} / {request.Address}");
         }
@@ -471,6 +486,7 @@ public partial class MainWindow : Window
         {
             if (write) writeRun = stop;
             else readRun = stop;
+            UpdateButtons();
 
             var steps = tasks.Where(task => task.Request.IsWrite == write).Select(task =>
             {
@@ -545,6 +561,7 @@ public partial class MainWindow : Window
                 throw new FormatException(T("The point exceeds the protocol address range.", "点位范围超出线上地址上限。"));
             byte unit = (byte)ParseNumber(UnitInput.Text, 0, 255, T("Unit ID", "Unit ID / 站号"));
             string name = PointNameInput.Text.Trim();
+            RememberDraftConnection();
             points.RemoveAll(point => StringComparer.OrdinalIgnoreCase.Equals(point.Connection, connection) &&
                 point.UnitId == unit && point.Area == area && point.Address == address);
             points.Add(new MonitorPoint(connection, unit, area, address, name, type, order));
@@ -613,9 +630,14 @@ public partial class MainWindow : Window
         closing = true;
         StopRuns();
         shutdown.Cancel();
-        foreach (var transport in connections.Values.ToArray())
-            await transport.DisposeAsync();
-        shutdown.Dispose();
+        try
+        {
+            await DisposeConnectionsAsync();
+        }
+        finally
+        {
+            shutdown.Dispose();
+        }
     }
 
     private static string Hex(byte[] bytes) => bytes.Length == 0 ? "—" : BitConverter.ToString(bytes).Replace('-', ' ');

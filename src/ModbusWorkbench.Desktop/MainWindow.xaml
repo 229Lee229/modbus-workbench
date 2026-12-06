@@ -28,6 +28,12 @@
             <DockPanel LastChildFill="False">
                 <TextBlock Text="Modbus Workbench" VerticalAlignment="Center" Foreground="#FFFFFF"
                            FontSize="22" FontWeight="SemiBold" />
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="24,0,0,0">
+                    <Button x:Name="OpenProjectButton" Content="{ui:Localize 'Open Project', '打开项目'}"
+                            Click="OpenProjectClick" IsEnabled="False"/>
+                    <Button x:Name="SaveProjectButton" Content="{ui:Localize 'Save Project', '保存项目'}"
+                            Click="SaveProjectClick" IsEnabled="False"/>
+                </StackPanel>
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="18,0,0,0">
                     <TextBlock Text="{ui:Localize 'Language', '语言'}" Foreground="#C4D7EC"
                                VerticalAlignment="Center" Margin="0,0,8,0" />
@@ -41,7 +47,7 @@
             </DockPanel>
         </Border>
 
-        <Grid Grid.Row="1" Margin="16">
+        <Grid x:Name="WorkbenchContent" Grid.Row="1" Margin="16">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="250" />
                 <ColumnDefinition Width="14" />
